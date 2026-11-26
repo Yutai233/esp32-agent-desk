@@ -1,0 +1,4 @@
+# Use after sdkconfig.defaults and sdkconfig.bridge-capture, never for release.
+CONFIG_BUDDY_BOARD_METRICS=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y

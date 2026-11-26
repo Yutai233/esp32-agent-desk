@@ -1,0 +1,485 @@
+// Tests for the Agent Buddy bridge plugin (host half + browser half).
+//
+// Run with: node host/test_bridge_plugin.mjs
+// These tests never touch a real DSH process: the host half is exercised against
+// the real Python bridge, and the browser half is rendered with a stub React.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
+
+import { installBridgeApi } from './dsh-relay/api.js'
+import {
+  LISTEN_PORT,
+  applyPatch,
+  bridgeArgs,
+  createBridgeService,
+  defaultConfig,
+  probePort,
+  readConfig,
+  writeConfig,
+} from './dsh-relay/bridge.js'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const projectDir = path.resolve(here, '..')
+const python = process.env.ABB_PYTHON || 'python'
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+async function waitFor(check, timeoutMs = 10000, interval = 150) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await check()) return true
+    await sleep(interval)
+  }
+  return false
+}
+
+test('bridgeArgs builds the python command line', () => {
+  assert.deepEqual(
+    bridgeArgs({ comPort: 'COM7', diagnostics: false }, 8765),
+    ['-m', 'host.bridge', '--listen-port', '8765', '--stop-on-stdin-eof', '--port', 'COM7'],
+  )
+  assert.deepEqual(
+    bridgeArgs({ comPort: '', diagnostics: true }, 9000),
+    ['-m', 'host.bridge', '--listen-port', '9000', '--stop-on-stdin-eof', '--no-serial', '--diagnostics'],
+  )
+})
+
+test('applyPatch accepts the settings page payload and rejects bad values', () => {
+  const base = defaultConfig()
+  assert.equal(applyPatch(base, { enabled: true }).enabled, true)
+  assert.equal(applyPatch(base, { comPort: ' COM7 ' }).comPort, 'COM7')
+  assert.equal(applyPatch(base, { comPort: '' }).comPort, '')
+  assert.equal(applyPatch(base, { python: '"C:\\Python314\\python.exe"' }).python, 'C:\\Python314\\python.exe')
+  assert.equal(applyPatch(base, { diagnostics: true }).diagnostics, true)
+  assert.equal(applyPatch(base, { unrelated: 1 }).enabled, false)
+  assert.throws(() => applyPatch(base, { comPort: 'tty' }), /串口名不合法/)
+  assert.equal(applyPatch(base, { comPort: ' COM7\n' }).comPort, 'COM7')
+  assert.throws(() => applyPatch(base, { python: '   ' }), /Python 命令不能为空/)
+  assert.throws(() => applyPatch(base, { enabled: 'yes' }), /开关值/)
+  assert.throws(() => applyPatch(base, { projectDir: path.join(tmpdir(), 'abb-missing-dir-xyz') }), /项目目录不存在/)
+})
+
+test('Git card setting keeps a selected worktree as a single argument and can be cleared', () => {
+  const base = defaultConfig()
+  const watch = path.join(projectDir, 'repo with spaces')
+  const next = applyPatch(base, { gitWatchDir: `"${watch}"` })
+  assert.equal(base.gitWatchDir, '')
+  assert.equal(next.gitWatchDir, watch)
+  assert.deepEqual(bridgeArgs(next).slice(-2), ['--git-watch-dir', watch])
+  assert.ok(!bridgeArgs(applyPatch(next, { gitWatchDir: ' ' })).includes('--git-watch-dir'))
+  assert.throws(() => applyPatch(base, { gitWatchDir: '../repo' }), /绝对路径/)
+  assert.throws(() => applyPatch(base, { gitWatchDir: null }), /不合法/)
+})
+
+test('settings survive a round trip; a damaged file falls back to defaults', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'abb-'))
+  try {
+    const file = path.join(dir, 'config.json')
+    const next = {
+      ...defaultConfig(),
+      enabled: true,
+      comPort: 'COM9',
+      diagnostics: true,
+      gitWatchDir: path.join(dir, 'local repo'),
+      python: 'C:\\Python314\\python.exe',
+    }
+    writeConfig(next, file)
+    assert.deepEqual(readConfig(file), next)
+    writeFileSync(file, '{not json', 'utf8')
+    assert.deepEqual(readConfig(file), defaultConfig())
+    assert.deepEqual(readConfig(path.join(dir, 'missing.json')), defaultConfig())
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('probePort reports a closed port', async () => {
+  assert.equal(await probePort(LISTEN_PORT + 11, 300), false)
+})
+
+test('supervisor starts and stops the real bridge', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'abb-'))
+  const port = 18765
+  const service = createBridgeService({ port, file: path.join(dir, 'config.json') })
+  try {
+    const initial = await service.state()
+    assert.equal(initial.status.phase, 'off')
+    assert.equal(initial.status.listening, false)
+    assert.equal(initial.config.enabled, false)
+
+    await service.save({ enabled: true, comPort: '', python, projectDir, diagnostics: false })
+    assert.ok(await waitFor(async () => (await service.state()).status.listening), 'bridge should listen')
+
+    const running = await service.state()
+    assert.equal(running.status.phase, 'running')
+    assert.ok(running.status.pid > 0)
+    assert.deepEqual(readConfig(service.configPath), { ...defaultConfig(), enabled: true, python, projectDir })
+
+    await service.save({ enabled: false })
+    const stopped = await service.state()
+    assert.equal(stopped.status.phase, 'off')
+    assert.equal(stopped.status.pid, null)
+    assert.equal(stopped.status.listening, false)
+  } finally {
+    service.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a saved enabled config starts the bridge on load, a disabled one does not', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'abb-'))
+  const file = path.join(dir, 'config.json')
+  try {
+    writeConfig({ ...defaultConfig(), enabled: false, python, projectDir }, file)
+    const offPort = 18768
+    const off = createBridgeService({ port: offPort, file })
+    await off.startIfEnabled()
+    assert.equal((await off.state()).status.phase, 'off')
+    assert.equal(await probePort(offPort, 300), false)
+    off.dispose()
+
+    writeConfig({ ...defaultConfig(), enabled: true, comPort: '', python, projectDir }, file)
+    const onPort = 18769
+    const on = createBridgeService({ port: onPort, file })
+    try {
+      await on.startIfEnabled()
+      assert.ok(await waitFor(async () => (await on.state()).status.listening), 'saved enabled config should start at boot')
+      assert.equal((await on.state()).status.phase, 'running')
+    } finally {
+      on.dispose()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('bridge exits when its stdin closes', async () => {
+  const port = 18766
+  const proc = spawn(python, [
+    '-m', 'host.bridge', '--no-serial', '--listen-port', String(port), '--stop-on-stdin-eof',
+  ], { cwd: projectDir, stdio: ['pipe', 'pipe', 'pipe'] })
+  let stderr = ''
+  proc.stderr.on('data', chunk => { stderr += chunk })
+  const exit = new Promise(resolve => proc.on('exit', (code, signal) => resolve({ code, signal })))
+  try {
+    assert.ok(await waitFor(() => probePort(port, 300)), `bridge should listen\n${stderr}`)
+    proc.stdin.end()
+    const result = await Promise.race([exit, sleep(6000).then(() => null)])
+    assert.notEqual(result, null, `bridge must exit after stdin EOF\n${stderr}`)
+    assert.equal(result.code, 0, stderr)
+  } finally {
+    if (proc.exitCode === null) proc.kill()
+  }
+})
+
+test('ports() reports detected serial devices or a readable error', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'abb-'))
+  const service = createBridgeService({ port: 18767, file: path.join(dir, 'config.json') })
+  try {
+    writeConfig({ ...defaultConfig(), python }, service.configPath)
+    const result = await service.ports()
+    if (result.error) {
+      assert.match(result.error, /Python|pyserial/)
+      assert.deepEqual(result.ports, [])
+    } else {
+      assert.ok(Array.isArray(result.ports))
+      for (const port of result.ports) assert.equal(typeof port.device, 'string')
+    }
+  } finally {
+    service.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the relay module still loads with the supervisor wired in', async () => {
+  const mod = await import('./dsh-relay/index.js')
+  assert.equal(mod.name, 'agent-buddy-dsh-relay')
+  assert.deepEqual(mod.inject, ['sessions'])
+  assert.equal(typeof mod.apply, 'function')
+})
+
+/* ------------------------------------------------------------------ RPC */
+
+const owner = { principal: { kind: 'owner' } }
+
+function harness(peer = owner) {
+  const routes = new Map()
+  const effects = []
+  const connection = {
+    admit() {
+      return peer && Object.prototype.hasOwnProperty.call(peer, 'rejection')
+        ? { rejection: peer.rejection }
+        : { peer }
+    },
+    fetch: {
+      register(route) {
+        routes.set(route.path, route)
+        return () => routes.delete(route.path)
+      },
+    },
+  }
+  const scope = {
+    get: name => (name === 'connection' ? connection : undefined),
+    effect(fn) { effects.push(fn) },
+  }
+  return { routes, effects, scope, connection }
+}
+
+function serviceStub() {
+  return {
+    calls: [],
+    async state() { return { config: { enabled: true }, status: { phase: 'off' } } },
+    async save(payload) { this.calls.push(['save', payload]); return { config: payload } },
+    async restart() { return { status: { phase: 'running' } } },
+    async ports() { return { ports: [], error: null } },
+  }
+}
+
+function envelope(payload = {}, rpcId = 'rpc-1') {
+  return new Request('http://127.0.0.1/api/agent-buddy/x', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'client-request', rpcId, payload }),
+  })
+}
+
+test('bridge API registers all routes and answers the owner', async () => {
+  const { routes, scope } = harness()
+  assert.equal(installBridgeApi(scope, serviceStub()), true)
+  assert.deepEqual([...routes.keys()].sort(), [
+    '/api/agent-buddy/ports',
+    '/api/agent-buddy/restart',
+    '/api/agent-buddy/save',
+    '/api/agent-buddy/state',
+  ])
+  for (const route of routes.values()) {
+    assert.equal(route.methods[0], 'POST')
+    assert.equal(route.requestBody, 'buffered')
+  }
+  const response = await routes.get('/api/agent-buddy/state').fetch(envelope())
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.equal(body.type, 'server-response')
+  assert.equal(body.rpcId, 'rpc-1')
+  assert.equal(body.result.ok, true)
+  assert.deepEqual(body.result.value, { config: { enabled: true }, status: { phase: 'off' } })
+})
+
+test('bridge API admits only the owner and only a valid envelope', async () => {
+  const unauthorized = harness({ rejection: 401 })
+  installBridgeApi(unauthorized.scope, serviceStub())
+  assert.equal((await unauthorized.routes.get('/api/agent-buddy/state').fetch(envelope())).status, 401)
+
+  const stranger = harness({ principal: { kind: 'guest' } })
+  installBridgeApi(stranger.scope, serviceStub())
+  assert.equal((await stranger.routes.get('/api/agent-buddy/state').fetch(envelope())).status, 403)
+
+  const aborted = harness({ principal: { kind: 'owner' }, signal: { aborted: true } })
+  installBridgeApi(aborted.scope, serviceStub())
+  assert.equal((await aborted.routes.get('/api/agent-buddy/state').fetch(envelope())).status, 403)
+
+  const ok = harness()
+  installBridgeApi(ok.scope, serviceStub())
+  const handler = ok.routes.get('/api/agent-buddy/state').fetch
+  const broken = new Request('http://127.0.0.1/api/agent-buddy/state', { method: 'POST', body: '{oops' })
+  assert.equal((await handler(broken)).status, 400)
+  const wrongType = new Request('http://127.0.0.1/api/agent-buddy/state', {
+    method: 'POST', body: JSON.stringify({ type: 'something-else' }),
+  })
+  assert.equal((await handler(wrongType)).status, 400)
+})
+
+test('bridge API unwraps args and turns thrown errors into results', async () => {
+  const service = serviceStub()
+  const active = harness()
+  installBridgeApi(active.scope, service)
+  const save = active.routes.get('/api/agent-buddy/save').fetch
+
+  const response = await save(envelope({ args: { enabled: false, comPort: 'COM7' } }))
+  const body = await response.json()
+  assert.equal(body.result.ok, true)
+  assert.deepEqual(service.calls.pop(), ['save', { enabled: false, comPort: 'COM7' }])
+
+  service.save = async () => {
+    throw Object.assign(new Error('串口名不合法'), { code: 'invalid' })
+  }
+  const failed = await (await save(envelope({ enabled: true }))).json()
+  assert.equal(failed.result.ok, false)
+  assert.equal(failed.result.error.code, 'agent-buddy/invalid')
+  assert.equal(failed.result.error.message, '串口名不合法')
+})
+
+test('bridge API reports missing connection support instead of throwing', () => {
+  const scope = { get: () => undefined, effect() {} }
+  assert.equal(installBridgeApi(scope, serviceStub()), false)
+})
+
+/* --------------------------------------------------------------- client */
+
+function fakeReact(snapshot) {
+  const createElement = (type, props, ...children) => ({
+    type,
+    props: props || {},
+    children: children.length ? children : undefined,
+  })
+  return {
+    createElement,
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useEffect: () => {},
+    useRef: value => ({ current: value === undefined ? null : value }),
+    // Render with the snapshot the test passed in instead of driving the store.
+    useSyncExternalStore: () => snapshot,
+  }
+}
+
+/** Minimal renderer: function components are called, host elements walked for text. */
+function renderText(node, out = [], depth = 0) {
+  if (depth > 40 || node === null || node === undefined || node === false) return out
+  if (typeof node === 'string' || typeof node === 'number') {
+    out.push(String(node))
+    return out
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) renderText(child, out, depth + 1)
+    return out
+  }
+  if (typeof node.type === 'function') {
+    renderText(node.type(node.props), out, depth + 1)
+    return out
+  }
+  for (const child of node.children || []) renderText(child, out, depth + 1)
+  return out
+}
+
+function loadClientBundle() {
+  const source = readFileSync(new URL('./dsh-relay/client/client.js', import.meta.url), 'utf8')
+  let exposed = null
+  const appended = []
+  const previousWindow = globalThis.window
+  const previousDocument = globalThis.document
+  globalThis.window = { __ModuleLoader__: { load: entry => { exposed = entry } } }
+  globalThis.document = {
+    head: { appendChild: node => appended.push(node) },
+    createElement: () => ({
+      attributes: {},
+      setAttribute(name, value) { this.attributes[name] = value },
+      removed: false,
+      remove() { this.removed = true },
+    }),
+    querySelector: () => null,
+  }
+  vm.runInThisContext(source, { filename: 'client.js' })
+  return {
+    exposed,
+    appended,
+    restore() {
+      globalThis.window = previousWindow
+      globalThis.document = previousDocument
+    },
+  }
+}
+
+/** Mount the plugin exactly like the DSH client loader does (factory + apply). */
+function mountClient(snapshot) {
+  const bundle = loadClientBundle()
+  try {
+    assert.ok(bundle.exposed, 'client bundle must register with the module loader')
+    const registrations = []
+    const slots = {
+      inject(_name, register) {
+        assert.equal(typeof register, 'function')
+        register()
+      },
+      register(definition, component) {
+        registrations.push({ definition, component })
+        return () => {}
+      },
+    }
+    const connection = {
+      rpc: {
+        call: async () => ({ ok: true, value: { snapshot } }),
+      },
+    }
+    const effects = []
+    const ctx = {
+      get: name => (name === 'slots' ? slots : name === 'connection' ? connection : undefined),
+      effect(fn) { effects.push(fn()) },
+    }
+    const plugin = bundle.exposed.factory(name => {
+      assert.equal(name, 'react')
+      return fakeReact(snapshot)
+    })
+    plugin.apply(ctx)
+    const section = () => registrations.find(entry => entry.definition.name === 'settings.section').component
+    return { plugin, registrations, appended: bundle.appended, effects, section, snapshot }
+  } finally {
+    bundle.restore()
+  }
+}
+
+test('client bundle registers a settings section and its icon', () => {
+  const mounted = mountClient({ phase: 'loading', data: null, error: null, busy: false })
+  assert.equal(mounted.plugin.inject.join(','), 'slots,connection')
+  assert.equal(mounted.appended.length, 1)
+  assert.equal(mounted.appended[0].attributes['data-plugin-css'], '@local/agent-buddy-dsh-relay')
+  const section = mounted.registrations.find(entry => entry.definition.name === 'settings.section')
+  assert.ok(section)
+  assert.equal(section.definition.id, 'agent-buddy-bridge')
+  assert.equal(section.definition.label, 'Agent Buddy')
+  assert.equal(section.definition.order, 46)
+  assert.ok(mounted.registrations.some(entry => entry.definition.name === 'settings.section.icon'))
+  assert.match(renderText(section.component()).join(' '), /Agent Buddy 桥接/)
+})
+
+test('client section renders loading, running and error states', () => {
+  const sectionOf = mounted => mounted.registrations
+    .find(entry => entry.definition.name === 'settings.section').component
+
+  const loading = mountClient({ phase: 'loading', data: null, error: null, busy: false })
+  assert.match(renderText(sectionOf(loading)()).join(' '), /正在读取桥接状态/)
+
+  const data = {
+    config: { enabled: true, comPort: 'COM7', python: 'python', projectDir: projectDir, diagnostics: false },
+    status: {
+      phase: 'running', pid: 4321, startedAt: Date.now() - 65000, exitCode: null, message: null,
+      log: ['serial open COM7', 'frame 120 bytes'], port: 8765,
+      configPath: path.join(tmpdir(), 'agent-buddy-bridge.json'), version: '0.4.0',
+    },
+    version: '0.4.0',
+  }
+  const running = mountClient({ phase: 'ready', data, error: null, busy: false })
+  const runningText = renderText(sectionOf(running)()).join(' ')
+  assert.match(runningText, /运行中/)
+  assert.match(runningText, /待推送卡 · Git 仓库/)
+  assert.match(runningText, /PID 4321/)
+  assert.match(runningText, /COM7/)
+  assert.match(runningText, /1 分钟/)
+  assert.match(runningText, /frame 120 bytes/)
+  assert.match(runningText, /v0\.4\.0/)
+
+  const failing = mountClient({
+    phase: 'ready',
+    data: { ...data, status: { ...data.status, phase: 'error', pid: null, message: '桥接进程已退出（exit 2）' } },
+    error: null,
+    busy: false,
+  })
+  const failingText = renderText(sectionOf(failing)()).join(' ')
+  assert.match(failingText, /异常退出/)
+  assert.match(failingText, /exit 2/)
+})
+
+test('built client bundle matches its sources', () => {
+  const source = readFileSync(new URL('./dsh-relay/client/client-source.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const css = readFileSync(new URL('./dsh-relay/client/ui.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const expected =
+    "window.__ModuleLoader__.load({\n id: '@local/agent-buddy-dsh-relay',\n factory(require) {\n" +
+    ' const CSS_TEXT = ' + JSON.stringify(css) + ';\n' +
+    source + '\n }\n});\n'
+  const built = readFileSync(new URL('./dsh-relay/client/client.js', import.meta.url), 'utf8')
+  assert.equal(built, expected, 'run `node host/dsh-relay/client/build.mjs` after editing the client')
+})

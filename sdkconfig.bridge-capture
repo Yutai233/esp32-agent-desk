@@ -1,0 +1,3 @@
+# Temporary board acceptance with a single USB cable. Never use for release images.
+CONFIG_BUDDY_BRIDGE_RX_DIAGNOSTICS=y
+CONFIG_BUDDY_BRIDGE_USB_CAPTURE=y

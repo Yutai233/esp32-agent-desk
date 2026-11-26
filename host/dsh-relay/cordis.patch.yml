@@ -1,0 +1,6 @@
+- insert:
+    - id: agent-buddy-dsh-relay
+      name: '@local/agent-buddy-dsh-relay'
+      config:
+        port: 8765
+        metrics: true

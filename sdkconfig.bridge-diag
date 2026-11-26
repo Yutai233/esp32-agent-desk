@@ -1,0 +1,2 @@
+# Optional M2 board acceptance. Business USB remains receive-only.
+CONFIG_BUDDY_BRIDGE_RX_DIAGNOSTICS=y

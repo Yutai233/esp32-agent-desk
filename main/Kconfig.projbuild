@@ -1,0 +1,50 @@
+menu "Agent Buddy M2"
+
+config BUDDY_DEMO_SOURCE
+    bool "Use board-local demo instead of USB data"
+    default n
+    help
+        Boot with the labelled, scripted demonstration. Production builds
+        leave this off: absence of USB data remains offline, never demo.
+
+config BUDDY_BRIDGE_RX_DIAGNOSTICS
+    bool "Log USB receive health on UART0"
+    depends on !BUDDY_DEMO_SOURCE && !BUDDY_BOARD_CHECK
+    default n
+    help
+        Print numeric receive fault and drop counters when needed. USB
+        Serial/JTAG remains reserved for one-way business input.
+
+config BUDDY_BRIDGE_USB_CAPTURE
+    bool "Emit sanitized acceptance traces on the business USB port"
+    depends on BUDDY_BRIDGE_RX_DIAGNOSTICS
+    default n
+    help
+        For isolated board acceptance without a second UART adapter. Emits
+        only numeric trace records; ordinary logs stay on UART0. Never enable
+        for release builds. The host reader must share the replay serial handle.
+
+config BUDDY_BOARD_METRICS
+    bool "Sample internal heap, DMA and task CPU usage"
+    depends on BUDDY_BRIDGE_RX_DIAGNOSTICS && !FREERTOS_SMP
+    depends on FREERTOS_GENERATE_RUN_TIME_STATS && FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER
+    default n
+    help
+        Emits numeric metrics every five seconds while the USB receiver runs.
+        CPU uses FreeRTOS idle-time deltas; the sampling build is for acceptance,
+        not release. ESP Timer run-time stats wrap after about 71 minutes.
+
+config BUDDY_QUICK_SLEEP
+    bool "Use 5 s standby / 10 s screen-off delays"
+    default n
+    help
+        Test dimming and first-touch wake without waiting the normal 90 s + 5 min.
+
+config BUDDY_BOARD_CHECK
+    bool "Boot into the M0 board check instead of the application"
+    default n
+    help
+        Show RGB/white/black samples and five touch targets. Tap the brightness
+        bar to switch between 100% and 20%. Rebuild without this to run M2.
+
+endmenu

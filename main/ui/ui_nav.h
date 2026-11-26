@@ -1,0 +1,17 @@
+#pragma once
+
+#include "lvgl.h"
+
+typedef enum {
+    UI_PAGE_HOME,
+    UI_PAGE_DETAIL,
+    UI_PAGE_SETTINGS,
+    UI_PAGE_STANDBY,
+    UI_PAGE_OFF,
+    UI_PAGE_DEVICES,
+    UI_PAGE_COUNT
+} ui_page_id_t;
+
+/* Clicks only queue navigation; the controller applies it on the next tick. */
+void ui_nav_link(lv_obj_t *obj, ui_page_id_t target, int hit_slop);
+void ui_nav_settings_power(lv_obj_t *obj, int hit_slop);

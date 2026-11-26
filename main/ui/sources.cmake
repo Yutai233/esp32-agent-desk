@@ -1,0 +1,25 @@
+# Shared UI sources for firmware, desktop preview, and host smoke tests.
+set(BUDDY_UI_PRIVATE_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}")
+set(BUDDY_UI_SOURCES
+    "${CMAKE_CURRENT_LIST_DIR}/ui.c"
+    "${CMAKE_CURRENT_LIST_DIR}/fonts/pixel_font.c"
+    "${CMAKE_CURRENT_LIST_DIR}/widgets/pc_card.c"
+    "${CMAKE_CURRENT_LIST_DIR}/widgets/pixel_meter.c"
+    "${CMAKE_CURRENT_LIST_DIR}/widgets/headset_card.c"
+    "${CMAKE_CURRENT_LIST_DIR}/widgets/git_push_card.c"
+    "${CMAKE_CURRENT_LIST_DIR}/ui_clock.c"
+    "${CMAKE_CURRENT_LIST_DIR}/ds_view.c"
+    "${CMAKE_CURRENT_LIST_DIR}/widgets/primitives.c"
+    "${CMAKE_CURRENT_LIST_DIR}/widgets/battery.c"
+    "${CMAKE_CURRENT_LIST_DIR}/widgets/header.c"
+    "${CMAKE_CURRENT_LIST_DIR}/widgets/detail_metrics.c"
+    "${CMAKE_CURRENT_LIST_DIR}/whale/whale_assets.c"
+    "${CMAKE_CURRENT_LIST_DIR}/whale/whale_player.c"
+    "${CMAKE_CURRENT_LIST_DIR}/whale/whale_widget.c"
+    "${CMAKE_CURRENT_LIST_DIR}/pages/home.c"
+    "${CMAKE_CURRENT_LIST_DIR}/pages/detail.c"
+    "${CMAKE_CURRENT_LIST_DIR}/pages/devices.c"
+    "${CMAKE_CURRENT_LIST_DIR}/pages/settings.c"
+    "${CMAKE_CURRENT_LIST_DIR}/pages/power.c"
+    "${CMAKE_CURRENT_LIST_DIR}/pages/standby.c"
+)

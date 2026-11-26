@@ -1,0 +1,131 @@
+"""Generate the firmware-only pixel font and clock glyphs from the UI prototype."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+
+APP = Path(__file__).resolve().parents[1]
+PROTOTYPE = APP / 'tools' / 'ui-prototype.html'
+MAIN = APP / 'main'
+
+
+def js_block(html: str, name: str) -> str:
+    return re.search(r'const ' + name + r' = (\{.*?\n  \});', html, re.S)[1]
+
+
+def glyph_bytes(width: int, rows: list[int], size: int) -> list[int]:
+    scaled = width * size // 16
+    stride = (scaled + 7) // 8
+    result = []
+    for y in range(size):
+        row = rows[y * 16 // size]
+        bits = 0
+        for x in range(scaled):
+            source_x = x * width // scaled
+            bits = (bits << 1) | ((row >> (width - 1 - source_x)) & 1)
+        result.extend((bits << (stride * 8 - scaled)).to_bytes(stride, 'big'))
+    return result
+
+
+def font(glyphs: dict, chars: list[str], size: int, family: str = 'pixel') -> str:
+    ident = str(size) if family == 'pixel' else f'{family}_{size}'
+    start = ord(chars[0])
+    n = len(chars)
+    descriptors = ['    {0},']
+    data = []
+    for char in chars:
+        width, *rows = glyphs[char]
+        box_w = width * size // 16
+        descriptors.append(f'    {{.bitmap_index={len(data)}, .adv_w={box_w * 16}, '
+                           f'.box_w={box_w}, .box_h={size}}}, /* U+{ord(char):04X} */')
+        data.extend(glyph_bytes(width, rows, size))
+    packed = '\n'.join('    ' + ', '.join(f'0x{b:02X}' for b in data[i:i+16]) + ','
+                       for i in range(0, len(data), 16))
+    offsets = ', '.join(f'0x{ord(c) - start:04X}' for c in chars)
+    return f'''static const uint8_t data_{ident}[] = {{
+{packed}
+}};
+static const lv_font_fmt_txt_glyph_dsc_t glyph_{ident}[] = {{
+{chr(10).join(descriptors)}
+}};
+static const uint16_t offsets_{ident}[] = {{{offsets}}};
+static const lv_font_fmt_txt_cmap_t cmap_{ident}[] = {{
+    {{.range_start={start}, .range_length={ord(chars[-1]) - start + 1},
+      .glyph_id_start=1, .unicode_list=offsets_{ident}, .list_length={n},
+      .type=LV_FONT_FMT_TXT_CMAP_SPARSE_TINY}},
+}};
+static const lv_font_fmt_txt_dsc_t fmt_{ident} = {{
+    .glyph_bitmap=data_{ident}, .glyph_dsc=glyph_{ident}, .cmaps=cmap_{ident}, .cmap_num=1,
+    .bpp=1, .stride=1, .bitmap_format=LV_FONT_FMT_TXT_PLAIN,
+}};
+const lv_font_t buddy_{family}_{size} = {{
+    .get_glyph_dsc=lv_font_get_glyph_dsc_fmt_txt, .get_glyph_bitmap=lv_font_get_bitmap_fmt_txt,
+    .line_height={size}, .base_line=0, .dsc=&fmt_{ident}, .static_bitmap=1,
+}};
+'''
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='fail if the generated files are out of date')
+    args = parser.parse_args()
+    html = PROTOTYPE.read_text(encoding='utf-8')
+    glyphs = json.loads(js_block(html, 'glyphData'))
+    for line in (APP / 'tools' / 'unifont-extra.hex').read_text(encoding='ascii').splitlines():
+        codepoint, pixels = line.split(':')
+        row_digits = len(pixels) // 16
+        glyphs.setdefault(chr(int(codepoint, 16)), [row_digits * 4] + [
+            int(pixels[i:i + row_digits], 16) for i in range(0, len(pixels), row_digits)
+        ])
+    chars = set(chr(c) for c in range(32, 127)) | set('…—')
+    font_path = MAIN / 'ui' / 'fonts' / 'pixel_font.c'
+    for source in [MAIN / 'bridge' / 'mock_source.c', MAIN / 'model' / 'dsh_model.c',
+                   *sorted((MAIN / 'ui').rglob('*.c'))]:
+        if source == font_path:
+            continue
+        # All non-ASCII text in string literals must have a bitmap, even when a
+        # label is currently unreachable by the stock mock scenario.
+        for literal in re.findall(r'"((?:[^"\\\n]|\\.)*)"', source.read_text(encoding='utf-8')):
+            chars.update(c for c in literal if ord(c) >= 128)
+    if missing := chars - glyphs.keys():
+        parser.error('missing glyphs in prototype: ' + ''.join(sorted(missing)))
+    chars = sorted(chars)
+    if ord(chars[-1]) - ord(chars[0]) >= 65535:
+        parser.error('characters exceed the LVGL sparse map range')
+    digits = {k: re.findall(r"'([01]+)'", v) for k, v in
+              re.findall(r"'([0-9-])': \[(.*?)\]", js_block(html, 'glyphs'))}
+    rows = [', '.join(f'0x{int(row, 2):02X}' for row in digits[k]) for k in '0123456789-']
+    mark = re.search(r'const dsGlyph = \[(.*?)\];', html)[1]
+    mark_rows = ', '.join(f'0x{int(row, 2):03X}' for row in re.findall(r"'([01]+)'", mark))
+    icons = ''
+    for name in ('gear', 'home'):
+        block = re.search(r'const ' + name + r'Icon = \[(.*?)\];', html, re.S)
+        pattern = re.findall(r"'([01]+)'", block[1]) if block else []
+        if len(pattern) != 13 or any(len(row) != 13 for row in pattern):
+            parser.error(f'{name}Icon must be a 13x13 bitmap')
+        icon_rows = ', '.join(f'0x{int(row, 2):04X}' for row in pattern)
+        icons += f'const uint16_t buddy_{name}_rows[13] = {{{icon_rows}}};\n'
+    source = ('/* Generated by tools/gen_pixel_font.py. Text bitmaps derived from GNU Unifont\n'
+              ' * 17.0.03; redistributed under OFL-1.1, see FONT-LICENSE.txt. */\n'
+              '#include "pixel_font.h"\n\n'
+              + '\n'.join(font(glyphs, chars, size) for size in (24, 32))
+               + '\n' + font(glyphs, sorted(set('已连接未状态知')), 20)
+               + '\n' + font(glyphs, sorted(set(chr(c) for c in range(32, 127)) | set('·个')), 20, 'git_meta')
+              + '\n' + font(glyphs, sorted('0123456789.-$¥KMBTP—%°C'), 40)
+              + '\nconst uint8_t buddy_digit_rows[11][7] = {\n'
+              + ''.join('    {' + row + '},\n' for row in rows) + '};\n'
+              + 'const uint16_t buddy_mark_rows[7] = {' + mark_rows + '};\n'
+              + icons)
+    notice = html.split('<!--', 1)[1].split('-->', 1)[0].strip() + '\n'
+    for path, content in [(font_path, source), (APP / 'FONT-LICENSE.txt', notice)]:
+        if args.check:
+            if path.read_text(encoding='utf-8') != content:
+                parser.error(f'out-of-date generated file: {path}')
+        else:
+            path.write_text(content, encoding='utf-8', newline='\n')
+    print(f'{len(chars)} glyphs per size (24 and 32 px), 40 px metric glyphs, plus prototype icons')
+
+
+if __name__ == '__main__':
+    main()

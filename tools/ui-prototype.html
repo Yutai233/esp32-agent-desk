@@ -1,0 +1,1091 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+Bitmap glyph subset from GNU Unifont 17.0.03 by Roman Czyborra, Paul Hardy and contributors.
+Source: https://unifoundry.com/pub/unifont/unifont-17.0.03/font-builds/unifont-17.0.03.hex.gz
+These bitmap glyphs are redistributed under the SIL Open Font License 1.1.
+Glyph rows are unchanged and encoded in JavaScript.
+
+The SIL Open Font License version 1.1 is copied below, and is also
+available with a FAQ at http://scripts.sil.org/OFL.
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+-->
+<title>DS 桌面终端 · 方屏 UI 预览</title>
+<style>
+  :root {
+    color-scheme: light;
+    font-family: 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+    color: #1f222c;
+    background: #f2f0e9;
+    --mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; }
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible { outline: 2px solid #6860cf; outline-offset: 4px; }
+  [hidden] { display: none !important; }
+  main { max-width: 1512px; margin: auto; padding: 36px 52px 25px; }
+  .top, .heading, .toolbar, .view-options, .scenarios, .caption { display: flex; align-items: center; }
+  .top { justify-content: space-between; border-bottom: 1px solid #d7d3c8; padding-bottom: 17px; }
+  .product { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 700; }
+  .logo { padding: 5px 7px; background: #232337; color: #e3dfff; font: 700 13px var(--mono); }
+  .spec { font: 12px var(--mono); color: #5f5d68; text-align: right; }
+  .heading { margin-top: 27px; justify-content: space-between; align-items: flex-end; gap: 18px; }
+  h1 { font-size: clamp(30px, 4vw, 54px); line-height: 1.16; letter-spacing: -.048em; margin: 0; }
+  .subtitle { margin: 10px 0 0; color: #585962; font-size: 14px; line-height: 1.6; }
+  .view-options { padding: 3px; background: #e7e3d9; gap: 3px; border-radius: 7px; flex-shrink: 0; }
+  .view-options button { background: transparent; border: 1px solid transparent; }
+  .view-options button[aria-pressed='true'] { background: #fffcf7; border-color: #d6d1c6; font-weight: 700; }
+  .toolbar { flex-wrap: wrap; gap: 10px 16px; margin: 24px 0; padding: 12px 0; border-block: 1px solid #d7d3c8; }
+  .toolbar-title { font-size: 12px; font-weight: 700; color: #5b5963; }
+  .scenarios { flex-wrap: wrap; gap: 6px; }
+  .control {
+    border: 1px solid #d3cfc4; background: #f8f6ef; color: #43444c;
+    padding: 6px 11px; font-size: 12px; border-radius: 4px; white-space: nowrap;
+  }
+  .control:hover { border-color: #8c85a5; }
+  .scenarios .control[aria-pressed='true'] { border-color: #302f47; background: #302f47; color: #fff; }
+  .extra-controls { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+  .page-options { justify-content: center; margin-bottom: 18px; }
+  .gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; align-items: start; max-width: 1020px; margin-inline: auto; }
+  .gallery.single { grid-template-columns: minmax(0, 500px); justify-content: center; }
+  .frame { padding: 9px; background: #1b1b23; border: 1px solid #30303a; border-radius: 14px; box-shadow: 0 2px 0 #bcb8b0; }
+  .screen-wrap { container-type: inline-size; }
+  .screen {
+    --u: calc(100cqw / 240);
+    --bg: #0e0e12; --panel: #1a1a22; --edge: #3a3a48; --text: #e8e8f0; --dim: #a0a0b5;
+    --accent: #7c6cff; --status: #f5a524;
+    width: 100%; aspect-ratio: 1; position: relative; overflow: hidden; background: var(--bg); color: var(--text);
+    border-radius: 4px; font-size: calc(12 * var(--u)); line-height: 1.25;
+    font-family: 'SimHei', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+    user-select: none; -webkit-tap-highlight-color: transparent; touch-action: pan-y;
+  }
+  .pt {
+    position: absolute; left: calc(var(--x, 0) * var(--u)); top: calc(var(--y, 0) * var(--u));
+    width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u));
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: calc(8 * var(--u)); }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--dim); }
+  .bar { background: #16161c; color: #aaaab9; padding-inline: calc(8 * var(--u)); font-size: calc(10 * var(--u)); }
+  .connection { display: inline-flex; align-items: center; gap: calc(5 * var(--u)); }
+  .port { display: inline-block; width: calc(5 * var(--u)); height: calc(5 * var(--u)); background: #9290ff; }
+  .offline .port { background: none; border: calc(1 * var(--u)) solid #aaaab9; }
+  .dots {
+    background-image: radial-gradient(circle at calc(1 * var(--u)) calc(1 * var(--u)), #2a2a2e 0 calc(.64 * var(--u)), transparent calc(.75 * var(--u)));
+    background-size: calc(12 * var(--u)) calc(12 * var(--u));
+  }
+  .desk { border-top: calc(1 * var(--u)) solid #513c33; }
+  .edge-line { height: calc(1 * var(--u)); background: var(--edge); }
+  .display-action { border: 0; border-radius: 0; color: inherit; padding: 0; background: none; }
+  .display-action:focus-visible { outline-color: #b0a6ff; outline-offset: 0; }
+  .ds-block {
+    display: grid; place-content: center; color: #b5abff; background: #211d3b;
+    border: calc(1 * var(--u)) solid var(--accent); box-shadow: calc(2 * var(--u)) calc(2 * var(--u)) #050506;
+  }
+  .ds-block:hover { background: #2c2452; }
+  .pixel {
+    display: grid; grid-template-columns: repeat(11, calc(var(--pixel) * var(--u))); grid-template-rows: repeat(7, calc(var(--pixel) * var(--u)));
+    width: max-content; height: max-content;
+  }
+  .pixel i.on, .clock-digit i.on { background: currentColor; }
+  .status { display: flex; align-items: center; justify-content: center; gap: calc(6 * var(--u)); font-weight: 700; white-space: nowrap; }
+  .lamp { width: calc(7 * var(--u)); height: calc(7 * var(--u)); background: var(--status); flex: 0 0 auto; }
+  .home-card {
+    text-align: left; background: var(--panel); border: calc(1 * var(--u)) solid var(--edge);
+    padding-inline: calc(8 * var(--u)); box-shadow: calc(1 * var(--u)) calc(1 * var(--u)) #000;
+  }
+  .home-card:hover { border-color: var(--accent); }
+  .card-note { font-size: calc(10 * var(--u)); white-space: nowrap; }
+  .chevron { color: #b5abff; font: 700 calc(14 * var(--u)) var(--mono); }
+  .demo-label { font-size: calc(9 * var(--u)); color: var(--dim); }
+  .detail-head, .metric-card {
+    border: calc(1 * var(--u)) solid var(--edge); background: var(--panel);
+    box-shadow: calc(2 * var(--u)) calc(2 * var(--u)) #050506;
+  }
+  .detail-head { display: grid; align-content: center; gap: calc(5 * var(--u)); padding-inline: calc(8 * var(--u)); }
+  .detail-head .status { justify-content: flex-start; line-height: 1; color: var(--status); }
+  .pixel-text { --glyph-scale: 1; display: inline-block; line-height: 1; white-space: nowrap; }
+  .pixel-text canvas { display: block; width: calc(var(--glyph-width) * var(--glyph-scale) * var(--u)); height: calc(16 * var(--glyph-scale) * var(--u)); image-rendering: pixelated; }
+  .sr-text { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .waiting .detail-head { border-color: var(--status); animation: waiting-border 800ms steps(1, end) infinite; }
+  @keyframes waiting-border { 50% { border-color: #735d43; } }
+  .metric-card { padding: calc(5 * var(--u)) calc(8 * var(--u)); }
+  .metric-top, .metric-meta { display: flex; justify-content: space-between; align-items: center; gap: calc(4 * var(--u)); }
+  .metric-meta { margin-top: calc(2 * var(--u)); }
+  .large-pixel { --glyph-scale: 2; }
+  .positive { color: #79e9a7; }
+  .sparkline { display: block; width: 100%; height: calc(11 * var(--u)); margin-top: calc(3 * var(--u)); image-rendering: pixelated; }
+  .request-bars { height: calc(20 * var(--u)); width: calc(63 * var(--u)); display: flex; gap: calc(2 * var(--u)); align-items: flex-end; border-bottom: calc(1 * var(--u)) solid #4b4a59; }
+  .request-bars i { flex: 1; height: calc(var(--n) * var(--u)); background: #827cff; }
+  .info { font-size: calc(10 * var(--u)); }
+  .toast {
+    padding-inline: calc(8 * var(--u)); background: #1a1a22; border: calc(1 * var(--u)) solid var(--toast-color, var(--edge));
+    font-size: calc(11 * var(--u)); animation: slide-in 200ms steps(5, end) both;
+  }
+  @keyframes slide-in { from { transform: translateY(calc(32 * var(--u))); } to { transform: translateY(0); } }
+  .standby-screen { background: #0b0b0e; color: #ababbe; }
+  .standby-center { display: grid; place-items: center; }
+  .clock { display: flex; align-items: stretch; justify-content: space-between; color: #d7d7e4; }
+  .flip-card {
+    position: relative; width: calc(100 * var(--u)); height: 100%; overflow: hidden;
+    background: #2a2a31; border: calc(1 * var(--u)) solid #363640;
+    box-shadow: calc(2 * var(--u)) calc(3 * var(--u)) #000;
+  }
+  .flip-card::before { content: ''; position: absolute; inset: 50% 0 0; background: #202027; }
+  .flip-card::after { content: ''; position: absolute; z-index: 2; inset: 50% 0 auto; height: calc(2 * var(--u)); background: #0e0e12; }
+  .flip-half { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: calc(5 * var(--u)); }
+  .flip-half.top { clip-path: inset(0 0 50% 0); color: #d7d7e4; }
+  .flip-half.bottom { clip-path: inset(50% 0 0 0); color: #b7b7ca; }
+  .flip-card.flipping .top { animation: flip-top 300ms steps(3, end); }
+  .flip-card.flipping .bottom { animation: flip-bottom 300ms steps(3, end); }
+  @keyframes flip-top { from { transform: scaleY(.2); } to { transform: scaleY(1); } }
+  @keyframes flip-bottom { 0%, 48% { transform: scaleY(.08); } 100% { transform: scaleY(1); } }
+  .clock-digit { display: grid; grid-template-columns: repeat(5, calc(6 * var(--u))); grid-template-rows: repeat(7, calc(6 * var(--u))); }
+  .clock-colon { display: grid; align-content: center; gap: calc(12 * var(--u)); color: #9090aa; }
+  .clock-colon i { width: calc(5 * var(--u)); height: calc(5 * var(--u)); background: currentColor; }
+  .standby-balance { border-top: calc(1 * var(--u)) solid #343441; }
+  .standby-balance .positive { color: #87cfa6; }
+  .wake { z-index: 3; width: 100%; height: 100%; }
+  .off { background: #000; }
+  .off .standby-content { visibility: hidden; }
+  .device-header { height: calc(36 * var(--u)); border-bottom: calc(1 * var(--u)) solid #2c2939; background: #16161c; }
+  .header-action {
+    display: grid; place-items: center; color: #b8b0f0; background: #232235;
+    border: calc(1 * var(--u)) solid #413a58;
+  }
+  .header-action:hover { color: #eeeaff; background: #302949; }
+  .header-action canvas { width: calc(13 * var(--u)); height: calc(13 * var(--u)); image-rendering: pixelated; }
+  .wheel { display: grid; grid-template-columns: 37fr 59fr 37fr; align-items: center; }
+  .wheel-slot { min-width: 0; display: grid; place-items: center; }
+  .wheel-tab { display: grid; place-items: center; min-width: 100%; height: calc(26 * var(--u)); color: #a3a1b2; }
+  .wheel-tab .pixel-text { --glyph-scale: .75; }
+  .wheel-tab[aria-selected='true'] { color: #e8e2ff; background: #28243b; border-bottom: calc(2 * var(--u)) solid #9b8bff; }
+  .wheel-tab[aria-selected='true'] .pixel-text { --glyph-scale: 1; }
+  .battery { display: flex; align-items: center; justify-content: flex-end; gap: calc(3 * var(--u)); }
+  .battery-value { color: #d5d4df; }
+  .battery-shell {
+    position: relative; display: flex; align-items: stretch; gap: calc(1 * var(--u)); flex: 0 0 auto;
+    width: calc(18 * var(--u)); height: calc(9 * var(--u)); margin-right: calc(2 * var(--u));
+    padding: calc(1 * var(--u)); border: calc(1 * var(--u)) solid var(--battery-tone); color: var(--battery-tone);
+  }
+  .battery-shell::after { content: ''; position: absolute; left: 100%; top: calc(1 * var(--u)); width: calc(2 * var(--u)); height: calc(5 * var(--u)); background: currentColor; }
+  .battery-shell i { background: #34343e; flex: 1; }
+  .battery-shell i.filled { background: currentColor; }
+  .battery-demo { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #43444c; }
+  .battery-demo input { width: 76px; accent-color: #6860cf; }
+  .battery-demo output { min-width: 34px; font-variant-numeric: tabular-nums; }
+  .settings-panel { padding: calc(8 * var(--u)); background: var(--panel); border: calc(1 * var(--u)) solid var(--edge); }
+  .settings-line { min-height: calc(36 * var(--u)); border-bottom: calc(1 * var(--u)) solid #393843; }
+  .settings-line:last-child { border-bottom: 0; }
+  .setting-value { color: #c2b8ff; }
+  .caption { justify-content: space-between; gap: 10px; margin: 14px 0 12px; align-items: baseline; }
+  .caption h2 { margin: 0; font-size: 16px; letter-spacing: -.01em; }
+  .caption span { font-size: 12px; color: #5f5d68; text-align: right; }
+  footer { border-top: 1px solid #d7d3c8; margin-top: 13px; padding-top: 13px; color: #5f5d68; font-size: 12px; line-height: 1.6; }
+  @media (max-width: 1120px) { main { padding-inline: 24px; } .gallery { gap: 13px; } }
+  @media (max-width: 800px) {
+    main { padding: 23px 18px; }
+    .gallery { grid-template-columns: minmax(0, 500px); justify-content: center; }
+    .heading { align-items: flex-start; flex-direction: column; }
+    .spec { max-width: 170px; }
+    .extra-controls { margin-left: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="product"><span class="logo">DS</span> 桌面终端</div>
+    <div class="spec">2.16″ AMOLED · 480 × 480</div>
+  </header>
+  <div class="heading">
+    <div><h1>方屏 UI 预览</h1><p class="subtitle">左右滑屏或拖动切页，也可以点顶部页签。</p></div>
+    <div class="view-options" aria-label="预览模式">
+      <button class="control" id="compare" aria-pressed="true">四屏对照</button>
+      <button class="control" id="single" aria-pressed="false">单屏演示</button>
+    </div>
+  </div>
+  <div class="toolbar">
+    <span class="toolbar-title">模拟状态</span>
+    <div class="scenarios" aria-label="模拟状态">
+      <button class="control" data-state="thinking" aria-pressed="false">思考中</button>
+      <button class="control" data-state="waiting" aria-pressed="true">等待确认</button>
+      <button class="control" data-state="idle" aria-pressed="false">空闲</button>
+      <button class="control" data-state="error" aria-pressed="false">出错</button>
+      <button class="control" data-state="completed" aria-pressed="false">任务完成</button>
+      <button class="control" data-state="offline" aria-pressed="false">未连接</button>
+      <button class="control" data-state="unsynced" aria-pressed="false">未同步</button>
+      <button class="control" data-state="stale" aria-pressed="false">已过期</button>
+    </div>
+    <div class="extra-controls">
+      <label class="battery-demo">模拟电量 <input id="battery-level" type="range" min="0" max="100" value="78"><output id="battery-output" for="battery-level">78%</output></label>
+      <button class="control" id="balance-toggle" aria-pressed="true">模拟余额</button>
+      <button class="control" id="advance">时钟 +1 分钟</button>
+      <button class="control" id="power" aria-pressed="false">模拟熄屏</button>
+    </div>
+  </div>
+  <nav class="page-options scenarios" aria-label="设备页面" hidden>
+    <button class="control" data-page="home" aria-pressed="true">工位主页</button>
+    <button class="control" data-page="detail" aria-pressed="false">DS 详情</button>
+    <button class="control" data-page="settings" aria-pressed="false">设置</button>
+    <button class="control" data-page="standby" aria-pressed="false">待机</button>
+  </nav>
+  <template id="device-header-template">
+    <div class="pt device-header" style="--w:240;--h:36">
+      <button class="pt display-action header-action" style="--x:8;--y:6;--w:25;--h:24"><canvas width="13" height="13" aria-hidden="true"></canvas></button>
+      <div class="pt wheel" role="tablist" style="--x:40;--y:5;--w:131;--h:26"></div>
+      <div class="pt battery" role="img" style="--x:175;--y:6;--w:57;--h:24">
+        <span class="battery-shell" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="battery-value" data-px aria-hidden="true">78%</span>
+      </div>
+    </div>
+  </template>
+  <section class="gallery" aria-label="方屏页面预览">
+    <article data-screen="home">
+      <div class="frame"><div class="screen-wrap"><div class="screen home-screen">
+        <div data-header="home"></div>
+        <div class="pt dots" aria-hidden="true" style="--x:8;--y:42;--w:224;--h:102"></div>
+        <div class="pt desk" aria-hidden="true" style="--x:8;--y:145;--w:224;--h:1"></div>
+        <button class="pt display-action ds-block" data-nav="detail" aria-label="打开 DS 详情" style="--x:92;--y:63;--w:56;--h:56"><span class="pixel" aria-hidden="true" style="--pixel:3"></span></button>
+        <div class="pt status" style="--x:8;--y:126;--w:224;--h:18"><i class="lamp"></i><span data-field="status">等待确认</span></div>
+        <p class="pt muted" data-field="home-note" style="--x:8;--y:152;--w:224;--h:18;text-align:center;margin:0;font-size:calc(10 * var(--u))">请回电脑继续操作</p>
+        <div class="pt edge-line" aria-hidden="true" style="--x:8;--y:176;--w:224"></div>
+        <button class="pt display-action home-card row" data-nav="detail" style="--x:8;--y:184;--w:224;--h:32"><span>查看 DS 状态</span><span class="connection"><span class="card-note muted" data-field="card-note">今日完成 8</span><span class="chevron" aria-hidden="true">›</span></span></button>
+        <div class="pt demo-label" style="--x:8;--y:223;--w:96">演示数据</div>
+        <div class="pt toast row" style="--x:8;--y:208;--w:224;--h:28" role="status" hidden><span></span><b class="mono">DS</b></div>
+      </div></div></div>
+      <div class="caption"><h2>工位主页</h2><span>点 DS 标记或底部卡片</span></div>
+    </article>
+    <article data-screen="detail">
+      <div class="frame"><div class="screen-wrap"><div class="screen detail-screen waiting">
+        <div data-header="detail"></div>
+        <div class="pt detail-head" style="--x:8;--y:42;--w:224;--h:42">
+          <div class="status" aria-live="polite"><i class="lamp"></i><span data-px data-field="status">等待确认</span></div>
+          <div class="muted" data-px data-field="task">核对触摸映射</div>
+        </div>
+        <div class="pt metric-card" style="--x:8;--y:92;--w:224;--h:52">
+          <div class="metric-top"><span class="muted" data-px>账户余额</span><span class="large-pixel positive" data-px data-field="balance">¥128.60</span></div>
+          <canvas class="sparkline" width="206" height="11" aria-label="演示余额走势"></canvas>
+        </div>
+        <div class="pt metric-card" style="--x:8;--y:152;--w:224;--h:61">
+          <div class="metric-top"><span class="muted" data-px>今日请求</span><span class="large-pixel" data-px data-field="requests">24 次</span></div>
+          <div class="metric-meta"><span class="muted" data-px data-field="done-line">完成 08 轮</span><span class="request-bars" aria-label="演示小时请求分布"><i style="--n:4"></i><i style="--n:7"></i><i style="--n:5"></i><i style="--n:10"></i><i style="--n:6"></i><i style="--n:15"></i><i style="--n:9"></i><i style="--n:17"></i><i style="--n:11"></i></span></div>
+        </div>
+        <div class="pt row muted" style="--x:8;--y:218;--w:224;--h:15"><span data-px data-field="link">桥接在线</span><span data-px>演示数据</span></div>
+        <div class="pt toast row" style="--x:8;--y:207;--w:224;--h:29" role="status" hidden><span data-px></span><b data-px>DS</b></div>
+      </div></div></div>
+      <div class="caption"><h2>DS 详情</h2><span>状态 · 余额 · 今日请求</span></div>
+    </article>
+    <article data-screen="settings">
+      <div class="frame"><div class="screen-wrap"><div class="screen settings-screen">
+        <div data-header="settings"></div>
+        <section class="pt settings-panel" data-config="display" style="--x:8;--y:48;--w:224;--h:126">
+          <div class="row settings-line"><span class="muted" data-px>待机亮度</span><span class="setting-value" data-px>20%</span></div>
+          <div class="row settings-line"><span class="muted" data-px>进入待机</span><span class="setting-value" data-px>90 秒</span></div>
+          <div class="row settings-line"><span class="muted" data-px>待机后熄屏</span><span class="setting-value" data-px>5 分钟</span></div>
+        </section>
+        <section class="pt settings-panel" data-config="device" style="--x:8;--y:48;--w:224;--h:126" hidden>
+          <div class="row settings-line"><span class="muted" data-px>屏幕</span><span class="setting-value" data-px>2.16 AMOLED</span></div>
+          <div class="row settings-line"><span class="muted" data-px>分辨率</span><span class="setting-value" data-px>480x480</span></div>
+          <div class="row settings-line"><span class="muted" data-px>桥接</span><span class="setting-value" data-px data-field="port">USB</span></div>
+        </section>
+        <div class="pt row muted" style="--x:8;--y:218;--w:224;--h:15"><span data-px>设置</span><span data-px>演示数据</span></div>
+      </div></div></div>
+      <div class="caption"><h2>设置</h2><span>显示 / 设备</span></div>
+    </article>
+    <article data-screen="standby">
+      <div class="frame"><div class="screen-wrap"><div class="screen standby-screen">
+        <div class="standby-content">
+          <div class="pt standby-center large-pixel" data-px data-field="date" style="--x:8;--y:30;--w:224;--h:28">11月21日 周六</div>
+          <div class="pt clock" role="img" aria-label="21:45" style="--x:10;--y:76;--w:220;--h:90">
+            <div class="flip-card" aria-hidden="true"><div class="flip-half top"></div><div class="flip-half bottom"></div></div>
+            <div class="clock-colon" aria-hidden="true"><i></i><i></i></div>
+            <div class="flip-card" aria-hidden="true"><div class="flip-half top"></div><div class="flip-half bottom"></div></div>
+          </div>
+          <div class="pt row standby-balance" style="--x:16;--y:184;--w:208;--h:35"><span class="muted" data-px>DS 账户余额</span><span class="large-pixel positive" data-px data-field="balance">¥128.60</span></div>
+          <div class="pt standby-center muted" style="--x:8;--y:222;--w:224;--h:12"><span data-px>演示数据</span></div>
+        </div>
+        <button class="pt display-action wake" data-nav="home" aria-label="触摸唤醒至工位主页"></button>
+      </div></div></div>
+      <div class="caption"><h2>待机</h2><span id="standby-caption">翻页时钟 · 点屏唤醒</span></div>
+    </article>
+  </section>
+  <footer>单屏视图使用 480 × 480 设备分辨率。用上方的电量滑块预览不同颜色。</footer>
+</main>
+<script>
+  'use strict';
+  const screens = [...document.querySelectorAll('[data-screen]')];
+  const stateButtons = [...document.querySelectorAll('[data-state]')];
+  const pageButtons = [...document.querySelectorAll('[data-page]')];
+  const gallery = document.querySelector('.gallery');
+  const pageOptions = document.querySelector('.page-options');
+  const compare = document.querySelector('#compare');
+  const single = document.querySelector('#single');
+  const power = document.querySelector('#power');
+  const standby = document.querySelector('.standby-screen');
+  const standbyCaption = document.querySelector('#standby-caption');
+  const detailScreen = document.querySelector('.detail-screen');
+  const activeScreens = [...document.querySelectorAll('.home-screen, .detail-screen')];
+  const toasts = [...document.querySelectorAll('.toast')];
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const states = {
+    thinking: { title: '思考中', task: '运行显示测试', note: '正在运行显示测试', color: '#7f8dff' },
+    waiting: { title: '等待确认', task: '核对触摸映射', note: '请回电脑继续操作', color: '#f5a524', toast: 'DSH 正在等待你的确认' },
+    idle: { title: '空闲', task: '—', note: '当前没有运行中的任务', color: '#9999aa' },
+    error: { title: '出错', task: '运行显示测试', note: '请回电脑查看运行结果', color: '#ff5050', toast: '显示测试运行出错' },
+    completed: { title: '空闲', task: '—', note: '显示测试已完成', color: '#9999aa', toast: '显示测试已完成', count: 9 },
+    offline: { title: '未连接', task: '—', note: '请启动电脑上的桥接', color: '#9999aa', link: '未连接桥接', port: '无连接' },
+    unsynced: { title: '未同步', task: '—', note: '已连接，正在等第一条状态', color: '#9999aa', link: '已连接 · 等待状态' },
+    stale: { title: '已过期', task: '—', note: '桥接在线，状态暂未更新', color: '#9999aa', link: '桥接在线 · 状态过期', updated: '21:44 上次更新' }
+  };
+  const glyphs = {
+    '0': ['01110','11011','11011','11011','11011','11011','01110'],
+    '1': ['00100','01100','00100','00100','00100','00100','01110'],
+    '2': ['01110','11011','00011','00110','01100','11000','11111'],
+    '4': ['10010','10010','10010','11111','00010','00010','00010'],
+    '5': ['11111','11000','11000','11110','00011','11011','01110'],
+    '3': ['11110','00011','00011','01110','00011','00011','11110'],
+    '6': ['01110','11000','11000','11110','11011','11011','01110'],
+    '7': ['11111','00011','00010','00110','00100','01100','01100'],
+    '8': ['01110','11011','11011','01110','11011','11011','01110'],
+    '9': ['01110','11011','11011','01111','00011','00011','01110'],
+    '-': ['00000','00000','00000','01110','00000','00000','00000']
+  };
+  const dsGlyph = ['11100001111','10010010000','10001010000','10001001110','10001000001','10010000001','11100011110'];
+  let page = 'home';
+  let mode = 'compare';
+  let state = 'waiting';
+  let dark = false;
+  let toastTimer;
+  let inactivityTimer;
+  let holdTimer;
+  let suppressClick = false;
+  let gesture;
+  let settingsTab = 'display';
+  let completedCount = 8;
+  const fieldNodes = new Map();
+  for (const node of document.querySelectorAll('[data-field]')) {
+    const group = fieldNodes.get(node.dataset.field) ?? [];
+    group.push(node);
+    fieldNodes.set(node.dataset.field, group);
+  }
+  let demoMinutes = 21 * 60 + 45;
+  let showBalance = true;
+  const balanceToggle = document.querySelector('#balance-toggle');
+  const advance = document.querySelector('#advance');
+  const glyphData = {
+    " ": [8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    "!": [8,0,0,0,0,8,8,8,8,8,8,8,0,8,8,0,0],
+    "\"": [8,0,0,34,34,34,34,0,0,0,0,0,0,0,0,0,0],
+    "#": [8,0,0,0,0,18,18,18,126,36,36,126,72,72,72,0,0],
+    "$": [8,0,0,0,0,8,62,73,72,56,14,9,73,62,8,0,0],
+    "%": [8,0,0,0,0,49,74,74,52,8,8,22,41,41,70,0,0],
+    "&": [8,0,0,0,0,28,34,34,20,24,41,69,66,70,57,0,0],
+    "'": [8,0,0,8,8,8,8,0,0,0,0,0,0,0,0,0,0],
+    "(": [8,0,0,0,4,8,8,16,16,16,16,16,16,8,8,4,0],
+    ")": [8,0,0,0,32,16,16,8,8,8,8,8,8,16,16,32,0],
+    "*": [8,0,0,0,0,0,0,8,73,42,28,42,73,8,0,0,0],
+    "+": [8,0,0,0,0,0,0,8,8,8,127,8,8,8,0,0,0],
+    ",": [8,0,0,0,0,0,0,0,0,0,0,0,0,24,8,8,16],
+    "-": [8,0,0,0,0,0,0,0,0,0,60,0,0,0,0,0,0],
+    ".": [8,0,0,0,0,0,0,0,0,0,0,0,0,24,24,0,0],
+    "/": [8,0,0,0,0,2,2,4,8,8,16,16,32,64,64,0,0],
+    "0": [8,0,0,0,0,24,36,66,70,74,82,98,66,36,24,0,0],
+    "1": [8,0,0,0,0,8,24,40,8,8,8,8,8,8,62,0,0],
+    "2": [8,0,0,0,0,60,66,66,2,12,16,32,64,64,126,0,0],
+    "3": [8,0,0,0,0,60,66,66,2,28,2,2,66,66,60,0,0],
+    "4": [8,0,0,0,0,4,12,20,36,68,68,126,4,4,4,0,0],
+    "5": [8,0,0,0,0,126,64,64,64,124,2,2,2,66,60,0,0],
+    "6": [8,0,0,0,0,28,32,64,64,124,66,66,66,66,60,0,0],
+    "7": [8,0,0,0,0,126,2,2,4,4,4,8,8,8,8,0,0],
+    "8": [8,0,0,0,0,60,66,66,66,60,66,66,66,66,60,0,0],
+    "9": [8,0,0,0,0,60,66,66,66,62,2,2,2,4,56,0,0],
+    ":": [8,0,0,0,0,0,0,24,24,0,0,0,24,24,0,0,0],
+    ";": [8,0,0,0,0,0,0,24,24,0,0,0,24,8,8,16,0],
+    "<": [8,0,0,0,0,0,2,4,8,16,32,16,8,4,2,0,0],
+    "=": [8,0,0,0,0,0,0,0,126,0,0,0,126,0,0,0,0],
+    ">": [8,0,0,0,0,0,64,32,16,8,4,8,16,32,64,0,0],
+    "?": [8,0,0,0,0,60,66,66,2,4,8,8,0,8,8,0,0],
+    "@": [8,0,0,0,0,28,34,74,86,82,82,82,78,32,30,0,0],
+    "A": [8,0,0,0,0,24,36,36,66,66,126,66,66,66,66,0,0],
+    "B": [8,0,0,0,0,124,66,66,66,124,66,66,66,66,124,0,0],
+    "C": [8,0,0,0,0,60,66,66,64,64,64,64,66,66,60,0,0],
+    "D": [8,0,0,0,0,120,68,66,66,66,66,66,66,68,120,0,0],
+    "E": [8,0,0,0,0,126,64,64,64,124,64,64,64,64,126,0,0],
+    "F": [8,0,0,0,0,126,64,64,64,124,64,64,64,64,64,0,0],
+    "G": [8,0,0,0,0,60,66,66,64,64,78,66,66,70,58,0,0],
+    "H": [8,0,0,0,0,66,66,66,66,126,66,66,66,66,66,0,0],
+    "I": [8,0,0,0,0,62,8,8,8,8,8,8,8,8,62,0,0],
+    "J": [8,0,0,0,0,31,4,4,4,4,4,4,68,68,56,0,0],
+    "K": [8,0,0,0,0,66,68,72,80,96,96,80,72,68,66,0,0],
+    "L": [8,0,0,0,0,64,64,64,64,64,64,64,64,64,126,0,0],
+    "M": [8,0,0,0,0,66,66,102,102,90,90,66,66,66,66,0,0],
+    "N": [8,0,0,0,0,66,98,98,82,82,74,74,70,70,66,0,0],
+    "O": [8,0,0,0,0,60,66,66,66,66,66,66,66,66,60,0,0],
+    "P": [8,0,0,0,0,124,66,66,66,124,64,64,64,64,64,0,0],
+    "Q": [8,0,0,0,0,60,66,66,66,66,66,66,90,102,60,3,0],
+    "R": [8,0,0,0,0,124,66,66,66,124,72,68,68,66,66,0,0],
+    "S": [8,0,0,0,0,60,66,66,64,48,12,2,66,66,60,0,0],
+    "T": [8,0,0,0,0,127,8,8,8,8,8,8,8,8,8,0,0],
+    "U": [8,0,0,0,0,66,66,66,66,66,66,66,66,66,60,0,0],
+    "V": [8,0,0,0,0,65,65,65,34,34,34,20,20,8,8,0,0],
+    "W": [8,0,0,0,0,66,66,66,66,90,90,102,102,66,66,0,0],
+    "X": [8,0,0,0,0,66,66,36,36,24,24,36,36,66,66,0,0],
+    "Y": [8,0,0,0,0,65,65,34,34,20,8,8,8,8,8,0,0],
+    "Z": [8,0,0,0,0,126,2,2,4,8,16,32,64,64,126,0,0],
+    "[": [8,0,0,0,14,8,8,8,8,8,8,8,8,8,8,14,0],
+    "\\": [8,0,0,0,0,64,64,32,16,16,8,8,4,2,2,0,0],
+    "]": [8,0,0,0,112,16,16,16,16,16,16,16,16,16,16,112,0],
+    "^": [8,0,0,24,36,66,0,0,0,0,0,0,0,0,0,0,0],
+    "_": [8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,127,0],
+    "`": [8,0,32,16,8,0,0,0,0,0,0,0,0,0,0,0,0],
+    "a": [8,0,0,0,0,0,0,60,66,2,62,66,66,70,58,0,0],
+    "b": [8,0,0,0,64,64,64,92,98,66,66,66,66,98,92,0,0],
+    "c": [8,0,0,0,0,0,0,60,66,64,64,64,64,66,60,0,0],
+    "d": [8,0,0,0,2,2,2,58,70,66,66,66,66,70,58,0,0],
+    "e": [8,0,0,0,0,0,0,60,66,66,126,64,64,66,60,0,0],
+    "f": [8,0,0,0,12,16,16,16,124,16,16,16,16,16,16,0,0],
+    "g": [8,0,0,0,0,0,2,58,68,68,68,56,32,60,66,66,60],
+    "h": [8,0,0,0,64,64,64,92,98,66,66,66,66,66,66,0,0],
+    "i": [8,0,0,0,8,8,0,24,8,8,8,8,8,8,62,0,0],
+    "j": [8,0,0,0,4,4,0,12,4,4,4,4,4,4,4,72,48],
+    "k": [8,0,0,0,64,64,64,68,72,80,96,80,72,68,66,0,0],
+    "l": [8,0,0,0,24,8,8,8,8,8,8,8,8,8,62,0,0],
+    "m": [8,0,0,0,0,0,0,118,73,73,73,73,73,73,73,0,0],
+    "n": [8,0,0,0,0,0,0,92,98,66,66,66,66,66,66,0,0],
+    "o": [8,0,0,0,0,0,0,60,66,66,66,66,66,66,60,0,0],
+    "p": [8,0,0,0,0,0,0,92,98,66,66,66,66,98,92,64,64],
+    "q": [8,0,0,0,0,0,0,58,70,66,66,66,66,70,58,2,2],
+    "r": [8,0,0,0,0,0,0,92,98,66,64,64,64,64,64,0,0],
+    "s": [8,0,0,0,0,0,0,60,66,64,48,12,2,66,60,0,0],
+    "t": [8,0,0,0,0,16,16,16,124,16,16,16,16,16,12,0,0],
+    "u": [8,0,0,0,0,0,0,66,66,66,66,66,66,70,58,0,0],
+    "v": [8,0,0,0,0,0,0,66,66,66,36,36,36,24,24,0,0],
+    "w": [8,0,0,0,0,0,0,65,73,73,73,73,73,73,54,0,0],
+    "x": [8,0,0,0,0,0,0,66,66,36,24,24,36,66,66,0,0],
+    "y": [8,0,0,0,0,0,0,66,66,66,66,66,38,26,2,2,60],
+    "z": [8,0,0,0,0,0,0,126,2,4,8,16,32,64,126,0,0],
+    "{": [8,0,0,0,12,16,16,8,8,16,32,16,8,8,16,16,12],
+    "|": [8,0,0,8,8,8,8,8,8,8,8,8,8,8,8,8,8],
+    "}": [8,0,0,0,48,8,8,16,16,8,4,8,16,16,8,8,48],
+    "~": [8,0,0,0,49,73,70,0,0,0,0,0,0,0,0,0,0],
+    "¥": [8,0,0,0,0,65,34,20,8,127,8,127,8,8,8,0,0],
+    "·": [8,0,0,0,0,0,0,0,0,24,24,0,0,0,0,0,0],
+    "—": [8,0,0,0,0,0,0,0,0,0,255,0,0,0,0,0,0],
+    "一": [16,0,0,0,0,0,0,0,65534,0,0,0,0,0,0,0,0],
+    "三": [16,0,0,32764,0,0,0,0,16376,0,0,0,0,0,65534,0,0],
+    "上": [16,512,512,512,512,512,512,1016,512,512,512,512,512,512,512,65534,0],
+    "不": [16,0,32764,128,128,256,256,832,1312,2320,4360,8452,16644,33024,256,256,256],
+    "中": [16,256,256,256,256,16376,8456,8456,8456,8456,8456,16376,8456,256,256,256,256],
+    "主": [16,512,256,0,32764,256,256,256,256,16376,256,256,256,256,256,65534,0],
+    "也": [16,256,256,4352,4400,4560,5904,14608,53520,4368,4432,4384,4354,4098,4098,4094,0],
+    "亮": [16,512,256,32764,0,4064,2080,4064,0,32766,16386,34756,1088,1088,2114,12354,49214],
+    "今": [16,256,256,640,1088,2080,4624,8456,49414,0,8176,16,32,32,64,128,256],
+    "以": [16,16,1040,8720,8464,8464,8208,8208,8224,8224,8224,9280,10320,12424,8452,514,1026],
+    "任": [16,2064,2168,3008,4160,4160,12352,12352,24574,36928,4160,4160,4160,4160,4160,6140,4096],
+    "位": [16,2176,2112,2112,4096,6140,12288,12296,21000,37384,4368,4368,4368,4384,4128,8190,4096],
+    "余": [16,256,256,640,1088,2080,4112,12264,49414,256,16376,256,4368,4360,8452,17668,512],
+    "作": [16,2304,2304,2304,4606,4736,12928,13440,20728,36992,4224,4224,4348,4224,4224,4224,4224],
+    "你": [16,2176,2176,2176,4606,4354,12804,13344,20512,37160,4388,4644,4642,5154,4128,4256,4160],
+    "使": [16,4160,4160,8190,8256,8256,26620,25668,42052,10236,8256,8768,8512,8320,8512,8752,11278],
+    "倍": [16,2176,2112,3068,4096,4616,12552,12560,22526,36864,4096,5116,4612,4612,4612,5116,4612],
+    "像": [16,2304,2544,2576,6140,6692,12868,13308,20608,37188,5800,4400,5736,4264,4388,5794,4160],
+    "入": [16,1024,512,256,256,256,640,640,640,1088,1088,2080,2080,4112,8208,16392,32774],
+    "六": [16,512,256,128,128,0,65534,0,0,1088,1056,2064,2056,4104,8196,16388,0],
+    "出": [16,256,256,8456,8456,8456,8456,16376,264,256,256,16644,16644,16644,16644,32764,4],
+    "分": [16,64,1088,1056,2080,4112,8200,16388,40930,1056,1056,1056,2080,2080,4128,8512,16512],
+    "切": [16,4096,4096,4604,4164,4164,7748,61508,4164,4164,4676,5188,6276,4228,260,552,1040],
+    "制": [16,1028,9220,9220,16292,17444,1060,65508,1060,1060,16292,9380,9380,9860,9476,1044,1032],
+    "前": [16,4112,2064,2080,65534,0,15880,8776,8776,15944,8776,8776,15944,8712,8712,10792,9232],
+    "务": [16,1024,1024,4080,6176,9408,768,3264,12848,49678,8176,528,1040,1040,2064,4256,8256],
+    "动": [16,64,64,31808,64,508,68,65092,8260,8260,8324,18564,17540,64772,17668,552,1040],
+    "势": [16,2112,2112,32248,2120,3144,6600,26698,2218,10374,4866,512,32760,1032,2056,4176,24608],
+    "单": [16,4112,2080,1088,16376,8456,8456,16376,8456,8456,16376,256,256,65534,256,256,256],
+    "卡": [16,512,512,1016,512,512,512,65534,512,512,576,544,528,520,512,512,512],
+    "可": [16,0,32766,16,16,7952,4368,4368,4368,4368,4368,7952,4368,16,16,80,32],
+    "右": [16,512,512,512,65534,1024,1024,2048,2048,8184,10248,18440,34824,2056,2056,4088,2056],
+    "同": [16,0,16380,8196,8196,12276,8196,8196,10212,9252,9252,9252,10212,9252,8196,8212,8200],
+    "后": [16,16,248,7936,4096,4096,8190,4096,4096,4096,6136,5128,9224,9224,17416,34808,1032],
+    "启": [16,256,128,8188,4100,4100,4100,8188,4096,4096,4096,6140,9220,9220,17412,34812,1028],
+    "周": [16,0,16376,8456,8456,12264,8456,8456,16376,8200,10184,9288,9288,10184,16392,16424,32784],
+    "唤": [16,256,256,61936,37392,37920,39928,37448,37448,37448,37448,63486,37024,160,272,520,3078],
+    "四": [16,0,0,32764,17476,17476,17476,17476,17476,18500,18492,20484,24580,16388,32764,16388,0],
+    "回": [16,0,16380,8196,8196,10212,9252,9252,9252,9252,9252,10212,8196,8196,16380,8196,0],
+    "图": [16,0,32764,16900,16900,18404,19524,21124,16644,18116,30780,17156,16516,17924,16772,32764,16388],
+    "在": [16,512,512,1024,65534,2048,2112,4160,12352,22524,36928,4160,4160,4160,4160,8190,4096],
+    "块": [16,4160,4160,4160,5116,4164,64580,4164,4164,5118,4160,4256,7328,57616,16904,1028,2050],
+    "备": [16,1024,1024,4080,6176,25664,896,7280,57358,8176,4368,4368,8176,4368,4368,8176,4112],
+    "完": [16,512,256,32766,16386,32772,8176,0,0,32764,1088,1088,1088,2116,2116,4164,24636],
+    "对": [16,16,16,16,32272,766,528,9232,5264,2128,2128,5136,4624,8720,16400,80,32],
+    "导": [16,0,16368,8208,8208,16368,8196,8196,8188,32,32,65534,2080,1056,1056,160,64],
+    "射": [16,2056,4104,15880,8712,16126,8712,15880,8712,8776,65064,1576,2568,4616,8712,18984,1040],
+    "小": [16,256,256,256,256,256,4368,4360,4356,8452,8450,16642,33026,256,256,1280,512],
+    "屏": [16,0,16376,8200,8200,16376,9232,8736,12280,8736,8736,16380,8736,16928,17440,33824,2080],
+    "工": [16,0,0,32764,256,256,256,256,256,256,256,256,256,256,65534,0,0],
+    "左": [16,512,512,512,65534,1024,1024,1024,2048,4088,4224,4224,8320,16512,32896,16382,0],
+    "已": [16,0,16368,16,16,16,8208,8208,16368,8192,8192,8192,8196,8196,8196,8188,0],
+    "布": [16,512,512,512,65534,1024,2304,4352,16376,20744,37128,4360,4360,4392,4368,256,256],
+    "幕": [16,1088,32764,1088,8176,4112,8176,4112,8176,1024,65534,4368,16376,53526,4432,4384,256],
+    "底": [16,256,128,16382,8192,8252,10176,9280,9280,9280,10238,9248,9248,9234,17674,17990,33826],
+    "度": [16,256,128,16382,8736,8736,16380,8736,8736,9184,8192,12272,9232,16928,16832,34352,14350],
+    "开": [16,0,32764,2080,2080,2080,2080,2080,65534,2080,2080,2080,2080,4128,4128,8224,16416],
+    "式": [16,72,68,68,64,65534,64,64,15936,2112,2112,2080,2082,3858,30730,8198,2],
+    "当": [16,256,8456,4360,2320,2336,256,32760,8,8,8,16376,8,8,8,32760,8],
+    "待": [16,2112,2112,4160,9212,18496,2112,6142,12304,20496,38910,4112,4624,4368,4368,4176,4128],
+    "态": [16,256,256,32764,256,640,1088,2592,12568,49158,256,2184,18564,18450,18450,34800,0],
+    "思": [16,0,16376,8456,8456,16376,8456,8456,16376,8200,256,2184,18564,18450,18450,34800,0],
+    "情": [16,4160,4160,6140,4160,7160,21568,22526,20480,37880,4616,5112,4616,5112,4616,4648,4624],
+    "成": [16,80,72,64,16382,8256,8256,8260,15940,8772,8744,8744,8722,10802,17482,16518,33026],
+    "或": [16,72,68,64,65534,64,64,15940,8772,8772,8744,15912,18,1842,30794,8326,770],
+    "户": [16,512,256,256,8184,4104,4104,4104,4104,8184,4104,4096,4096,4096,8192,8192,16384],
+    "打": [16,4096,4096,5118,4128,64544,4128,4128,5152,6176,12320,53280,4128,4128,4128,20640,8256],
+    "拖": [16,4224,4224,4350,4352,65056,4384,4396,5492,7076,12580,53556,4392,4386,4354,20734,8192],
+    "拟": [16,4104,4232,4168,4648,64040,4616,4616,6664,12808,53768,4624,4760,4900,4644,20546,8322],
+    "按": [16,4160,4128,4128,5118,64002,5188,4160,7166,12424,53384,4360,4304,4128,4176,20616,8964],
+    "换": [16,4224,4224,4344,4360,64016,5628,4388,6436,12580,53540,6142,4176,4176,4232,20740,9730],
+    "据": [16,4096,5116,4612,4612,64508,4640,5664,7166,12832,53792,4860,4740,4740,5252,21756,10372],
+    "接": [16,4224,4160,5116,4096,64776,4240,6142,4160,6208,14334,53384,4360,4240,4192,20888,9732],
+    "摸": [16,4368,4368,6140,4368,64512,5112,4616,6136,6664,13304,53312,6140,4256,4368,21000,9222],
+    "操": [16,9208,8712,8712,9208,63488,10172,9380,11428,14268,57408,12286,8544,8784,9288,47174,16448],
+    "数": [16,2080,18720,10784,2110,65348,10820,18756,34980,4136,65064,8720,16912,25640,6184,13380,49794],
+    "新": [16,4096,2052,32632,64,8768,5184,65406,2120,2120,32584,2120,10824,18760,34952,10376,4360],
+    "方": [16,512,256,256,65534,1024,1024,1024,2032,1040,1040,1040,2064,2064,4112,8352,16448],
+    "无": [16,0,16368,512,512,512,512,32764,1152,1152,1152,2176,2176,4228,8324,16508,32768],
+    "日": [16,0,8176,4112,4112,4112,4112,4112,8176,4112,4112,4112,4112,4112,4112,8176,4112],
+    "时": [16,8,8,31752,17416,17918,17416,17416,31752,17544,17480,17480,17416,31752,17416,40,16],
+    "映": [16,32,32,30752,18940,18724,18724,31012,18724,18724,19454,18464,30800,18512,136,260,514],
+    "显": [16,0,8176,4112,4112,8176,4112,4112,8176,1088,17476,9284,5192,5200,1088,65534,0],
+    "暂": [16,4108,65264,8320,18560,32510,2184,3720,63752,18952,8184,4112,4112,8176,4112,4112,8176],
+    "更": [16,0,65534,256,256,16376,8456,8456,16376,8456,8456,16376,4352,2560,1536,6592,57406],
+    "月": [16,0,4088,2056,2056,2056,4088,2056,2056,2056,4088,2056,2056,4104,4104,8232,16400],
+    "有": [16,512,512,65534,1024,1024,4080,2064,6160,12272,18448,34832,4080,2064,2064,2128,2080],
+    "期": [16,8704,8828,32580,8772,8772,15996,8772,8772,15940,8828,8772,65348,1156,8836,16660,33288],
+    "未": [16,256,256,256,16376,256,256,256,65534,896,1344,2336,4368,8456,49414,256,256],
+    "机": [16,4096,4592,4368,4368,64784,4368,12560,14608,21776,21776,37136,4370,4370,4626,4622,5120],
+    "条": [16,1024,1024,4080,6176,25664,896,7536,57614,256,32764,256,2336,4368,8456,17668,512],
+    "果": [16,0,8176,4368,4368,8176,4368,4368,8176,4368,256,65534,1344,2336,12568,49414,256],
+    "查": [16,256,256,65534,1344,2336,4368,16376,53270,4112,8176,4112,4112,8176,0,65534,0],
+    "标": [16,4096,4604,4096,4096,64512,5118,12320,14368,21800,21796,37412,4642,5154,4128,4256,4160],
+    "核": [16,4128,4112,4112,5118,64544,4162,12420,14840,21520,21538,37060,4872,4112,4136,4292,4866],
+    "格": [16,4224,4224,4344,4360,64272,5280,12352,14496,21784,20998,38392,4360,4360,4360,4600,4360],
+    "桌": [16,256,256,508,256,8184,4104,8184,4104,8184,256,65534,1344,2336,12568,49414,256],
+    "桥": [16,8208,8312,9152,8256,63552,10238,8352,28944,27144,42262,41232,8464,8464,8720,8720,9232],
+    "模": [16,4368,4368,6140,4368,64512,5112,12808,15352,22024,21496,36928,6140,4256,4368,4616,5126],
+    "次": [16,128,16512,8320,8444,260,2312,2624,5184,4160,57504,8352,8464,8464,8712,9220,2050],
+    "正": [16,0,32764,256,256,256,256,4352,4600,4352,4352,4352,4352,4352,4352,65534,0],
+    "步": [16,256,256,4600,4352,4352,4352,65534,256,256,4360,4368,8480,16576,768,7168,57344],
+    "求": [16,288,272,256,32764,256,8456,4368,2464,832,1312,2320,4360,24838,256,1280,512],
+    "没": [16,0,8688,4368,4368,33040,16912,21518,6144,5112,8712,57608,8464,8352,8256,8624,3598],
+    "沿": [16,0,8688,4368,4368,33040,16656,16910,5120,4096,9208,57864,8712,8712,8712,9208,520],
+    "测": [16,4,10180,5188,5204,34132,17748,17748,5460,5460,9556,58708,8452,8836,8772,9236,2056],
+    "滑": [16,0,9208,4616,5064,33352,20478,18434,5112,4616,9208,57864,9208,8712,8712,8744,528],
+    "演": [16,128,8256,6140,5124,32768,17400,16448,5112,4680,9208,57928,9208,8192,8464,8712,1028],
+    "点": [16,512,512,512,1020,512,512,16368,8208,8208,8208,16368,0,9352,8772,16964,32772],
+    "照": [16,0,32252,17476,17476,17476,17556,32008,17660,17540,17540,17540,31996,0,18568,17476,33860],
+    "熄": [16,4128,4160,4604,5380,23036,20740,20988,37124,4604,4160,4128,10404,9866,17034,17528,32768],
+    "片": [16,64,4160,4160,4160,4160,8188,4096,4096,4096,8160,4128,4128,4128,8224,8224,16416],
+    "状": [16,2112,2120,2116,18500,10304,12286,2112,2112,6208,10400,51360,2192,2320,2312,2564,3074],
+    "率": [16,512,256,32764,512,17476,12168,4368,8776,20452,32,256,65534,256,256,256,256],
+    "用": [16,0,16376,8456,8456,8456,16376,8456,8456,8456,16376,8456,8456,8456,16648,16680,32784],
+    "电": [16,256,256,256,16376,8456,8456,8456,16376,8456,8456,8456,16376,8458,258,258,254],
+    "的": [16,4160,4160,8256,32380,17028,17028,17156,16964,32292,16932,16900,16900,16900,32260,16936,16],
+    "看": [16,248,32512,256,16376,512,65534,1024,2048,8176,10256,20464,34832,4080,2064,4080,2064],
+    "知": [16,8192,8192,8316,32324,18500,34884,2116,2116,65348,2116,5188,5188,8828,8772,16896,32768],
+    "确": [16,64,64,64636,4228,4360,8958,15506,25746,25854,42130,9362,9470,15506,9490,8458,516],
+    "示": [16,0,16376,0,0,0,0,65534,256,256,4368,4360,8452,16642,33026,1280,512],
+    "秒": [16,2080,7200,61472,4264,4260,64674,4386,12576,14884,21540,21544,36872,4112,4128,4288,4864],
+    "空": [16,512,256,32766,16386,34852,4112,8200,0,8176,256,256,256,256,256,32764,0],
+    "端": [16,8224,4388,4388,64804,508,2048,35838,34848,18496,18940,20820,20820,7508,57684,16724,268],
+    "第": [16,8256,16254,18576,34056,16376,264,264,16376,8448,8448,16380,772,1284,6440,57616,256],
+    "等": [16,8256,16254,18576,34056,256,16376,256,256,65534,0,32,32764,2080,1056,1184,64],
+    "签": [16,4160,4160,16254,10384,17672,33408,1088,2080,14296,49158,528,4368,2336,2112,32764,0],
+    "类": [16,256,4368,2336,256,32764,1344,2336,4368,24584,256,65534,640,1088,2080,12312,49158],
+    "素": [16,256,16376,256,8176,256,65534,512,1056,8128,384,1552,16376,264,4384,9488,16904],
+    "线": [16,4176,4168,8256,9308,17888,63552,4190,9184,16452,64584,16432,34,7250,57482,17158,2],
+    "终": [16,4224,4224,8440,8456,19216,64672,4160,8352,17176,64518,16576,32,6160,57728,16480,16],
+    "结": [16,4128,4128,8224,10238,17440,63520,4604,8192,16384,65020,16644,260,7428,57604,16892,260],
+    "绘": [16,4160,4160,8352,8464,18952,62470,4592,8192,16384,64508,16448,128,6416,57864,18428,516],
+    "继": [16,4128,4640,8736,8996,19112,61984,5116,8736,17008,64168,17188,544,6688,57888,17406,0],
+    "续": [16,4128,4128,8700,9248,17440,64510,4098,8340,16464,64784,16528,1022,7208,57412,16514,770],
+    "网": [16,0,32764,16388,16388,16916,21140,19028,17444,17444,19028,19028,21140,24836,16388,16404,16392],
+    "置": [16,32764,17476,17476,32764,256,65534,512,8176,4112,8176,4112,8176,4112,8176,4112,65534],
+    "翻": [16,3584,61916,37444,21572,65364,14540,21572,33348,31820,21716,21860,31812,21572,21572,32084,17544],
+    "考": [16,512,520,16336,544,576,65534,256,512,4088,4608,9216,18416,32784,16,160,64],
+    "脑": [16,64,30752,18464,20478,18432,30720,18576,19028,18980,31268,19028,19092,18948,18948,19452,38916],
+    "至": [16,0,32764,512,1024,2080,4112,16376,8,256,256,16376,256,256,256,65534,0],
+    "航": [16,4160,8224,31744,17916,25600,21504,21744,64656,17552,25744,21648,21650,17554,17682,21774,35328],
+    "色": [16,2048,2048,8160,8224,16448,49144,8456,8456,8456,16376,8192,8194,8194,8194,8190,0],
+    "行": [16,2048,2556,4096,8192,18432,2048,5118,12320,20512,36896,4128,4128,4128,4128,4256,4160],
+    "视": [16,8192,4604,4356,63748,2340,4388,4388,14628,21796,38228,4176,4240,4240,4370,4626,5134],
+    "览": [16,1088,9280,9340,9360,9480,1024,8176,4112,4368,4368,4368,4752,640,1156,6276,24700],
+    "触": [16,8224,8224,30752,18940,37156,32036,21796,21796,32252,21796,21536,31784,21540,22526,17666,35840],
+    "认": [16,64,8256,4160,4160,64,64,61504,4160,4256,4256,4256,5392,6416,4616,1028,2050],
+    "记": [16,0,8192,4600,4104,8,8,61448,4600,4360,4352,4352,4352,5378,6402,4350,0],
+    "设": [16,0,8688,4368,4368,272,526,62464,5112,4360,4368,4240,5280,6208,4256,792,3078],
+    "试": [16,40,8228,4132,4128,2046,32,61472,6112,4384,4368,4368,5392,6602,5898,518,2],
+    "详": [16,520,8456,4368,4096,2044,64,61504,5112,4160,4160,6142,4160,5184,6208,4160,64],
+    "请": [16,64,16448,10236,8256,1016,64,59390,8192,9208,8712,9208,8712,11256,12808,8744,528],
+    "账": [16,128,31876,17540,21640,21648,21664,21632,22014,21664,21664,21648,4240,10376,9380,17602,32896],
+    "走": [16,256,256,256,16376,256,256,65534,256,256,4352,4600,4352,4352,10496,18430,32768],
+    "轮": [16,8256,8256,8352,64672,16656,21000,37894,64784,4384,4416,7552,61696,20740,4356,4348,4096],
+    "辑": [16,8192,8696,8456,64776,16888,20480,38910,64776,4600,4360,7672,61704,20798,6088,4104,4104],
+    "辨": [16,8208,4232,4232,31934,128,10900,4744,65214,4744,4232,31900,4360,4360,8712,9224,16392],
+    "过": [16,16,8208,4112,6142,16,16,61968,4368,4368,4112,4112,4176,4128,10240,18430,0],
+    "运": [16,0,9208,4096,4096,0,2044,61504,4224,4368,4616,6140,4612,4096,10240,18430,0],
+    "返": [16,8,8252,5056,4608,512,1020,61956,4744,4688,4640,4688,5256,5380,10240,18430,0],
+    "进": [16,144,8336,4240,5116,144,144,61584,6142,4240,4240,4368,4368,4624,10240,18430,0],
+    "连": [16,64,8256,6142,4224,160,288,62460,4128,4128,4128,6142,4128,4128,10272,18430,0],
+    "逻": [16,0,18428,9380,9380,2044,128,57848,8712,9488,8352,8256,8576,11776,20480,36862,0],
+    "部": [16,4096,2110,32674,36,8484,4648,65508,36,34,16162,8482,8500,8488,16160,8480,32],
+    "醒": [16,0,65148,10308,10364,65092,43644,43536,43600,44668,49808,33296,65148,33296,33296,65278,33280],
+    "量": [16,0,8176,4112,8176,4112,65534,0,8176,4368,8176,4368,8176,256,8176,256,32764],
+    "钟": [16,4128,4128,15392,8224,16892,48420,4388,4388,64804,4604,4388,4128,5152,6176,4128,32],
+    "错": [16,8464,8464,14608,10236,16656,30992,45054,8192,64504,8712,8712,9208,10760,12808,9208,520],
+    "长": [16,2048,2064,2080,2112,2176,2304,2048,65534,2560,2304,2176,2112,2336,2584,3078,2048],
+    "闲": [16,8192,6140,4,16644,16644,16644,24564,16644,17284,17732,18724,20756,16644,16644,16404,16392],
+    "间": [16,8192,5116,4100,16388,18372,17476,17476,17476,18372,17476,17476,17476,18372,16388,16404,16392],
+    "面": [16,0,65534,512,512,1024,16376,9288,9288,10184,9288,9288,10184,9288,9288,16376,8200],
+    "页": [16,0,32764,512,1024,8176,4112,4368,4368,4368,4368,4368,4752,576,1056,6160,24584],
+    "顶": [16,0,510,65056,4160,4604,4356,4388,4388,4388,4388,4388,4420,4176,20616,8452,514],
+    "预": [16,0,63998,2080,20544,8700,4356,64804,9508,10532,8484,8484,8516,8272,8328,41220,16898],
+    "颜": [16,4096,2302,32528,8736,5244,32580,17492,18516,21076,17492,18516,20820,16936,17444,34882,12418],
+    "额": [16,4096,2302,32528,16672,4220,7748,8788,21588,2132,5204,8788,32596,41512,8740,15938,8834],
+    "，": [16,0,0,0,0,0,0,0,0,0,0,3072,3072,1024,1024,2048,0]
+  };
+  function pixelText(node, value) {
+    const color = getComputedStyle(node).color;
+    const characters = [...value].map(character => glyphData[character] ?? glyphData['?']);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, characters.reduce((sum, glyph) => sum + glyph[0], 0));
+    canvas.height = 16;
+    canvas.setAttribute('aria-hidden', 'true');
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = color;
+    let x = 0;
+    for (const [width, ...rows] of characters) {
+      rows.forEach((row, y) => {
+        for (let column = 0; column < width; column++) {
+          if (row & (1 << (width - column - 1))) ctx.fillRect(x + column, y, 1, 1);
+        }
+      });
+      x += width;
+    }
+    const text = document.createElement('span');
+    text.className = 'sr-text';
+    text.textContent = value;
+    node.classList.add('pixel-text');
+    node.style.setProperty('--glyph-width', canvas.width);
+    node.replaceChildren(text, canvas);
+  }
+  function setText(node, value) {
+    if (node.hasAttribute('data-px')) pixelText(node, value);
+    else node.textContent = value;
+  }
+  function field(name, value) {
+    for (const node of fieldNodes.get(name) ?? []) setText(node, value);
+  }
+  function pixels(target, pattern) {
+    const fragment = document.createDocumentFragment();
+    for (const bit of pattern.join('')) {
+      const pixel = document.createElement('i');
+      if (bit === '1') pixel.className = 'on';
+      fragment.append(pixel);
+    }
+    target.append(fragment);
+  }
+  function setClock(value) {
+    const clock = document.querySelector('.clock');
+    const previous = clock.dataset.value;
+    if (previous === value) return;
+    clock.dataset.value = value;
+    clock.setAttribute('aria-label', value === '--:--' ? '时间未知' : value);
+    const parts = value.split(':');
+    [...clock.querySelectorAll('.flip-card')].forEach((card, index) => {
+      if (previous?.split(':')[index] === parts[index]) return;
+      card.classList.remove('flipping');
+      for (const half of card.children) {
+        half.replaceChildren();
+        for (const character of parts[index]) {
+          const digit = document.createElement('span');
+          digit.className = 'clock-digit';
+          pixels(digit, glyphs[character]);
+          half.append(digit);
+        }
+      }
+      if (previous && !reducedMotion.matches) {
+        void card.offsetWidth;
+        card.classList.add('flipping');
+      }
+    });
+  }
+  const trend = document.querySelector('.sparkline');
+  const trendContext = trend.getContext('2d');
+  const trendLevels = [2,2,2,3,3,4,5,5,5,6,6,6,7,7,8,8,8,9,9,9,10,9,9,9,9,9];
+  for (let x = 0; x < trend.width; x++) {
+    const y = trendLevels[Math.floor(x * trendLevels.length / trend.width)] - 1;
+    trendContext.fillStyle = '#282242';
+    trendContext.fillRect(x, y + 1, 1, trend.height - y - 1);
+    trendContext.fillStyle = '#9084ff';
+    trendContext.fillRect(x, y, 1, 1);
+  }
+  const clockTime = () => `${String(Math.floor(demoMinutes / 60)).padStart(2,'0')}:${String(demoMinutes % 60).padStart(2,'0')}`;
+  let demoDay = 21;
+  const normalPages = [{ id: 'home', label: '主页' }, { id: 'detail', label: 'DS详情' }];
+  const settingsTabs = [{ id: 'display', label: '显示' }, { id: 'device', label: '设备' }];
+  const headerTemplate = document.querySelector('#device-header-template');
+  const batteryInput = document.querySelector('#battery-level');
+  const batteryOutput = document.querySelector('#battery-output');
+  const configPanels = [...document.querySelectorAll('[data-config]')];
+  function moveWheel(items, selected, shift) {
+    const index = items.findIndex(item => item.id === selected);
+    return items[index + shift]?.id;
+  }
+  function renderWheel(wheel, items, selected, activate) {
+    wheel.replaceChildren();
+    for (const shift of [-1, 0, 1]) {
+      const item = items.find(option => option.id === moveWheel(items, selected, shift));
+      const slot = document.createElement('div');
+      slot.className = 'wheel-slot';
+      wheel.append(slot);
+      if (!item) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'display-action wheel-tab';
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(shift === 0));
+      button.dataset.tab = item.id;
+      button.addEventListener('click', () => activate(item.id));
+      const title = document.createElement('span');
+      button.append(title);
+      slot.append(button);
+      pixelText(title, item.label);
+    }
+    wheel.onkeydown = event => {
+      const shift = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (!shift) return;
+      event.preventDefault();
+      const next = moveWheel(items, selected, shift);
+      if (!next) return;
+      activate(next);
+      const selectedTab = wheel.querySelector(`[data-tab=${next}][aria-selected=true]`);
+      if (selectedTab) selectedTab.focus();
+      else document.querySelector(`[data-screen=${next}] .wheel-tab[aria-selected=true]`)?.focus();
+    };
+  }
+  function selectSettings(id) {
+    settingsTab = id;
+    for (const panel of configPanels) panel.hidden = panel.dataset.config !== id;
+    const wheel = document.querySelector('[data-header=settings] .wheel');
+    renderWheel(wheel, settingsTabs, id, selectSettings);
+    armInactivity();
+  }
+  const gearIcon = [
+    '0000011100000','0010011100100','0111111111110','0111111111110','0011100011100','1111000001111','1111000001111',
+    '1111000001111','0011100011100','0111111111110','0111111111110','0010011100100','0000011100000'
+  ];
+  const homeIcon = [
+    '0000001000000','0000011100000','0000111110000','0001111111000','0011111111100','0111111111110','1111111111111',
+    '0011100011100','0011100011100','0011100011100','0011100011100','0011100011100','0011100011100'
+  ];
+  function paintIcon(button, pattern) {
+    const ctx = button.querySelector('canvas').getContext('2d');
+    ctx.fillStyle = getComputedStyle(button).color;
+    pattern.forEach((line, y) => [...line].forEach((bit, x) => {
+      if (bit === '1') ctx.fillRect(x, y, 1, 1);
+    }));
+  }
+  for (const host of document.querySelectorAll('[data-header]')) {
+    const screenId = host.dataset.header;
+    const settings = screenId === 'settings';
+    host.append(headerTemplate.content.cloneNode(true));
+    const action = host.querySelector('.header-action');
+    const wheel = host.querySelector('.wheel');
+    const isHome = screenId === 'home';
+    action.dataset.nav = isHome ? 'settings' : 'home';
+    action.setAttribute('aria-label', isHome ? '打开设置' : '返回主页');
+    paintIcon(action, isHome ? gearIcon : homeIcon);
+    wheel.setAttribute('aria-label', settings ? '设置分类' : '页面');
+    if (settings) renderWheel(wheel, settingsTabs, settingsTab, selectSettings);
+    else renderWheel(wheel, normalPages, screenId, changePage);
+  }
+  function renderBattery() {
+    const level = Number(batteryInput.value);
+    const tone = level >= 60 ? '#78dfa0' : level >= 20 ? '#f2bf54' : '#ff6767';
+    const filled = Math.ceil(level / 25);
+    const text = `${level}%`;
+    batteryOutput.value = text;
+    for (const badge of document.querySelectorAll('.battery')) {
+      badge.style.setProperty('--battery-tone', tone);
+      badge.setAttribute('aria-label', `电量 ${text}`);
+      badge.dataset.level = level >= 60 ? 'high' : level >= 20 ? 'medium' : 'low';
+      for (const [index, segment] of [...badge.querySelectorAll('i')].entries()) segment.classList.toggle('filled', index < filled);
+      pixelText(badge.querySelector('.battery-value'), text);
+    }
+  }
+  batteryInput.addEventListener('input', renderBattery);
+  renderBattery();
+  function renderTime() {
+    const synced = state !== 'unsynced';
+    const time = synced ? clockTime() : '--:--';
+    field('time', time);
+    field('date', synced ? (demoDay === 21 ? '11月21日 周六' : '11月22日 周日') : '日期未同步');
+    setClock(time);
+    advance.disabled = !synced || dark;
+  }
+  balanceToggle.addEventListener('click', () => {
+    showBalance = !showBalance;
+    balanceToggle.setAttribute('aria-pressed', String(showBalance));
+    showState(state, false);
+  });
+  advance.addEventListener('click', () => {
+    demoMinutes = (demoMinutes + 1) % 1440;
+    if (demoMinutes === 0) demoDay = 22;
+    renderTime();
+  });
+  for (const mark of document.querySelectorAll('.pixel')) pixels(mark, dsGlyph);
+  for (const node of document.querySelectorAll('[data-px]')) pixelText(node, node.textContent);
+  function dismissToast() {
+    clearTimeout(toastTimer);
+    for (const toast of toasts) toast.hidden = true;
+  }
+  function showToast(message, color) {
+    for (const toast of toasts) {
+      setText(toast.firstElementChild, message);
+      toast.style.setProperty('--toast-color', color);
+      toast.hidden = false;
+    }
+    toastTimer = setTimeout(dismissToast, 3000);
+  }
+  function showState(next, notify = true) {
+    const previous = state;
+    state = next;
+    const sample = states[state];
+    const available = !['offline', 'unsynced', 'stale'].includes(state);
+    if (sample.count && state !== previous) completedCount = sample.count;
+    for (const screen of activeScreens) {
+      screen.style.setProperty('--status', sample.color);
+      screen.classList.toggle('offline', state === 'offline');
+    }
+    field('status', sample.title);
+    field('port', sample.port ?? 'USB');
+    field('home-note', sample.note);
+    field('card-note', available ? `今日完成 ${completedCount}` : '');
+    field('task', sample.task);
+    field('done-line', available ? `完成 ${String(completedCount).padStart(2, '0')} 轮` : '完成 —');
+    field('requests', available ? '24 次' : '—');
+    const balanceAvailable = available && showBalance;
+    for (const item of fieldNodes.get('balance')) item.classList.toggle('positive', balanceAvailable);
+    field('balance', balanceAvailable ? '¥128.60' : '—');
+    trend.hidden = !balanceAvailable;
+    document.querySelector('.request-bars').hidden = !available;
+    field('link', sample.link ?? '桥接在线');
+    renderTime();
+    detailScreen.classList.toggle('waiting', state === 'waiting');
+    for (const button of stateButtons) button.setAttribute('aria-pressed', String(button.dataset.state === state));
+    if (notify && previous !== state) {
+      dismissToast();
+      if (sample.toast) showToast(sample.toast, state === 'completed' ? '#7c6cff' : sample.color);
+    }
+  }
+  function drawView() {
+    const one = mode === 'single';
+    gallery.classList.toggle('single', one);
+    pageOptions.hidden = !one;
+    compare.setAttribute('aria-pressed', String(!one));
+    single.setAttribute('aria-pressed', String(one));
+    for (const card of screens) card.hidden = one && card.dataset.screen !== page;
+    for (const button of pageButtons) button.setAttribute('aria-pressed', String(button.dataset.page === page));
+    standby.classList.toggle('off', dark);
+    advance.disabled = dark || state === 'unsynced';
+    power.setAttribute('aria-pressed', String(dark));
+    power.textContent = dark ? '唤醒屏幕' : '模拟熄屏';
+    standbyCaption.textContent = dark ? '已熄屏 · 点屏唤醒' : '翻页时钟 · 点屏唤醒';
+  }
+  function armInactivity() {
+    clearTimeout(inactivityTimer);
+    if (mode !== 'single' || dark) return;
+    inactivityTimer = setTimeout(() => {
+      if (page === 'standby') {
+        dark = true;
+        drawView();
+      } else {
+        changePage('standby');
+      }
+    }, page === 'standby' ? 300000 : 90000);
+  }
+  function changePage(next, scroll = false) {
+    mode = 'single';
+    page = next;
+    dark = false;
+    drawView();
+    armInactivity();
+    if (scroll && innerWidth <= 800) gallery.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'instant' : 'smooth' });
+  }
+  for (const button of stateButtons) button.addEventListener('click', () => showState(button.dataset.state));
+  for (const button of pageButtons) button.addEventListener('click', () => changePage(button.dataset.page));
+  for (const button of document.querySelectorAll('[data-nav]')) {
+    button.addEventListener('click', (event) => {
+      changePage(button.dataset.nav, true);
+    });
+  }
+  compare.addEventListener('click', () => {
+    mode = 'compare';
+    dark = false;
+    drawView();
+    armInactivity();
+  });
+  single.addEventListener('click', () => changePage(page));
+  power.addEventListener('click', () => {
+    if (dark) {
+      changePage('home', true);
+      return;
+    }
+    if (mode === 'single') page = 'standby';
+    dark = true;
+    drawView();
+    armInactivity();
+  });
+  function clearGesture() {
+    clearTimeout(holdTimer);
+    gesture = undefined;
+  }
+  gallery.addEventListener('click', event => {
+    if (!suppressClick || event.detail === 0) return;
+    suppressClick = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+  gallery.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || !event.target.closest('.screen')) return;
+    const screenId = event.target.closest('[data-screen]').dataset.screen;
+    clearGesture();
+    suppressClick = false;
+    armInactivity();
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, screenId, width: event.target.closest('.screen').clientWidth };
+    if (screenId === 'detail') {
+      holdTimer = setTimeout(() => {
+        suppressClick = true;
+        clearGesture();
+        changePage('home');
+      }, 1000);
+    }
+  });
+  window.addEventListener('pointermove', event => {
+    if (gesture?.id !== event.pointerId) return;
+    if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 10) clearTimeout(holdTimer);
+  });
+  window.addEventListener('pointerup', event => {
+    if (gesture?.id !== event.pointerId) return;
+    const { x, y, screenId, width } = gesture;
+    clearGesture();
+    const dx = event.clientX - x;
+    const dy = event.clientY - y;
+    if (screenId === 'standby' || Math.abs(dx) < Math.max(22, width * .12) || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+    suppressClick = true;
+    const shift = dx < 0 ? 1 : -1;
+    if (screenId === 'settings') {
+      const next = moveWheel(settingsTabs, settingsTab, shift);
+      if (next) selectSettings(next);
+    } else {
+      const next = moveWheel(normalPages, screenId, shift);
+      if (next) changePage(next, true);
+    }
+  });
+  window.addEventListener('pointercancel', clearGesture);
+  window.addEventListener('blur', clearGesture);
+  showState('waiting', false);
+  drawView();
+</script>
+</body>
+</html>

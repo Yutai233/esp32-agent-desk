@@ -1,0 +1,38 @@
+{
+  "name": "@local/agent-buddy-dsh-relay",
+  "version": "0.4.1",
+  "private": true,
+  "type": "module",
+  "description": "Send sanitized DSH activity to a local Agent Buddy bridge and start or stop that bridge from the DSH settings page.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "api.js",
+    "bridge.js",
+    "metrics.js",
+    "usage.js",
+    "client/client.js",
+    "client/client-source.js",
+    "client/ui.css",
+    "client/build.mjs",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": { "dsh": "0.2.2-rc.5" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-connection", "@deepseek-ai/dsh-client-ui-settings"]
+    }
+  }
+}

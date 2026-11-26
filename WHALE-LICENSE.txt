@@ -1,0 +1,31 @@
+Whale Girl (鲸娘) artwork and animation timing from dsh-tui-site:
+https://github.com/dsh-tui-ecosystem/dsh-tui-site/tree/main/public/pets/whale-girl-emoji
+Timing from src/content/sprites/whale-girl-emoji.ts, as archived in animations.json.
+Agent Buddy selects ten strips, preserves each complete 69x66 RGBA frame
+without resizing, cropping within a frame or redrawing, and losslessly packs
+shared palette indices with identical-frame deduplication. The display maps
+one source pixel to one physical display pixel, compositing alpha over the
+panel background in RGB565. No dsh-go art or code is used.
+This adaptation is not an official release or endorsement by the artists.
+
+MIT License
+
+Copyright (c) 2026 ccch1mneyyy and dsh-tui-ecosystem contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
