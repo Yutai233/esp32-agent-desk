@@ -1,0 +1,4 @@
+# Embedded artwork data, not source code for GitHub language statistics.
+main/ui/whale/whale_assets_data.inc -linguist-detectable
+main/ui/widgets/git_push_art.inc -linguist-detectable
+main/ui/widgets/pc_card_art.inc -linguist-detectable
