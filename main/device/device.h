@@ -21,6 +21,13 @@ typedef enum {
 
 #define BUDDY_HOME_SLOT_COUNT 3
 
+/* Stable IDs used by the NVS layout. */
+typedef enum {
+    BUDDY_SOUND_APPROVAL, BUDDY_SOUND_FINISHED, BUDDY_SOUND_TICK, BUDDY_SOUND_COUNT,
+} buddy_sound_id_t;
+
+enum { BUDDY_VOLUME_MAX = 100, BUDDY_VOLUME_STEP = 10 };
+
 typedef struct {
     uint8_t standby_light;
     uint16_t idle_seconds;
@@ -29,6 +36,7 @@ typedef struct {
     bool auto_rotate;
     uint16_t rotation_degrees; /* Fixed direction; also the startup fallback in Auto. */
     uint8_t home_cards[BUDDY_HOME_SLOT_COUNT]; /* Top to bottom, no repeats. */
+    uint8_t sound_volume[BUDDY_SOUND_COUNT]; /* 0 is mute; other values are gain percentages. */
 } buddy_prefs_t;
 
 buddy_prefs_t buddy_prefs_default(void);

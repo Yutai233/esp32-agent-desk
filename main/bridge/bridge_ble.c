@@ -1,4 +1,5 @@
 #include "bridge_ble.h"
+#include "bridge_task_queue.h"
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -6,7 +7,6 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
-#include "freertos/queue.h"
 #include "host/ble_hs.h"
 #include "host/ble_sm.h"
 #include "host/ble_store.h"
@@ -33,6 +33,7 @@ typedef struct {
     uint8_t data[BRIDGE_BLE_CHUNK_MAX];
 } ble_chunk_t;
 
+static bridge_task_queue_t chunks_memory;
 static QueueHandle_t chunks;
 static _Atomic uint32_t rx_epoch;
 static uint8_t own_addr_type;
@@ -449,7 +450,8 @@ esp_err_t bridge_ble_start(void)
 {
     esp_err_t err = nvs_flash_init();  /* Never erase the display settings partition. */
     if (err != ESP_OK) return err;
-    chunks = xQueueCreate(8, sizeof(ble_chunk_t));
+    /* The GATT callback and bridge consumer both run in task context. */
+    chunks = bridge_task_queue_create(&chunks_memory, 8, sizeof(ble_chunk_t));
     if (!chunks) return ESP_ERR_NO_MEM;
     err = nimble_port_init();
     if (err == ESP_OK) {
@@ -480,7 +482,7 @@ esp_err_t bridge_ble_start(void)
         if (err != ESP_OK) nimble_port_deinit();
     }
     if (err != ESP_OK) {
-        vQueueDelete(chunks);
+        bridge_task_queue_delete(&chunks_memory, chunks);
         chunks = NULL;
     }
     return err;

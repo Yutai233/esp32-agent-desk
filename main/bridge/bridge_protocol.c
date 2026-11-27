@@ -350,6 +350,7 @@ static bool parse_field(json_t *j, json_key_t key, ds_input_t *input)
         if (!string(j, type, sizeof(type), &length, false)) return false;
         if (token_is(type, length, "ping")) input->kind = DS_FRAME_PING;
         else if (token_is(type, length, "ds")) input->kind = DS_FRAME_STATE;
+        else if (token_is(type, length, "ds.approval")) input->kind = DS_FRAME_APPROVAL;
         else if (token_is(type, length, "pc")) input->kind = DS_FRAME_PC;
         else if (token_is(type, length, "headset.conn")) {
             input->kind = DS_FRAME_HEADSET;
@@ -515,6 +516,9 @@ static bool parse_line(const uint8_t *line, size_t length, ds_input_t *input)
     if (!take(&j, '}')) return false;
     skip_space(&j);
     if (j.at != j.end || !(seen & SEEN(KEY_TYPE))) return false;
+    if (input->kind == DS_FRAME_APPROVAL) {
+        return seen == SEEN(KEY_TYPE) && !extra && !seen_git && !seen_pc;
+    }
     if (input->kind == DS_FRAME_GIT_PUSH) {
         return !extra && !dup_git && !seen_pc && git_push(state_span, git_fields, seen | seen_git, &input->git_push);
     }

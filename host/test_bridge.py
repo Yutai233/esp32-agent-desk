@@ -298,6 +298,150 @@ class RelayStatusTests(unittest.TestCase):
                 parse_event(json.dumps(dict(good, **bad)).encode())
 
 
+class ApprovalCueTests(unittest.TestCase):
+    def setUp(self):
+        self.clock, self.sink = Clock(), StubSink()
+        self.model = Aggregator(self.clock, instance_id=1)
+        self.publisher = Publisher(self.sink)
+        self.tick(0)
+
+    def post(self, *args, **kwargs):
+        self.model.accept(body(*args, **kwargs))
+
+    def tick(self, offset):
+        self.clock.now = 100 + offset
+        self.publisher.tick(self.clock(), self.model.snapshot(), self.model.take_approval_cue)
+
+    def cues(self):
+        return [encode_frame(frame) for frame in self.sink.frames if frame['t'] == 'ds.approval']
+
+    def test_only_approval_has_three_independent_absolute_slots(self):
+        self.post('wait_start', id=C, kind='question')
+        self.tick(0)
+        self.assertEqual(self.cues(), [])
+        self.post('wait_start', 2, id=D, kind='approval')
+        self.tick(0)
+        self.assertEqual(self.cues(), [b'{"t":"ds.approval"}\n'])
+        self.assertEqual(len(self.cues()[0]), 20)
+        # Repeated snapshots and duplicate wait edges must not reset this schedule.
+        self.tick(0.1)
+        self.post('wait_start', 3, id=D, kind='approval')
+        self.tick(4.99)
+        self.assertEqual(len(self.cues()), 1)
+        self.tick(5)
+        self.tick(9.99)
+        self.assertEqual(len(self.cues()), 2)
+        self.tick(10)
+        self.tick(10.1)
+        self.tick(15)
+        self.assertEqual(len(self.cues()), 3)
+        self.assertEqual(self.model.snapshot().state, 'waiting')
+
+    def test_another_request_uses_own_slots_and_answer_stops_its_cues(self):
+        self.post('wait_start', id=C, kind='approval')
+        self.tick(0)
+        self.tick(2)
+        self.post('wait_start', 2, id=D, kind='approval')
+        self.tick(2)
+        self.post('wait_end', 3, id=C)
+        self.tick(5)
+        self.assertEqual(len(self.cues()), 2)
+        self.tick(7)
+        self.assertEqual(len(self.cues()), 3)
+        self.post('session_end', 4)
+        self.tick(12)
+        self.assertEqual(len(self.cues()), 3)
+
+    def test_fast_answer_and_overlapping_slots(self):
+        self.post('wait_start', id=C, kind='approval')
+        self.post('wait_end', 2, id=C)
+        self.tick(0)
+        self.assertEqual(self.cues(), [])
+        self.post('wait_start', 3, id=D, kind='approval')
+        self.post('wait_start', 1, B, id=C, kind='approval')
+        for offset, expected in ((0, 1), (5, 2), (10, 3), (11, 3)):
+            self.tick(offset)
+            self.assertEqual(len(self.cues()), expected)
+
+    def test_disconnected_reconnect_and_sleep_do_not_replay_missed_slots(self):
+        self.sink.available = False
+        self.post('wait_start', id=C, kind='approval')
+        self.tick(0)
+        self.sink.available = True
+        self.tick(0.2)
+        self.assertEqual(self.cues(), [])
+        # No publisher tick from t=0.2 through t=5.5, as when a host sleeps.
+        self.tick(5.5)
+        self.assertEqual(self.cues(), [])
+        self.tick(10.1)
+        self.assertEqual(len(self.cues()), 1)
+
+    def test_reconnect_does_not_emit_a_slot_due_on_its_handshake_tick(self):
+        self.post('wait_start', id=C, kind='approval')
+        self.tick(0)
+        self.sink.available = False
+        self.tick(4.9)
+        self.sink.available = True
+        self.tick(5.1)
+        self.tick(5.2)
+        self.assertEqual(len(self.cues()), 1)
+        self.tick(10)
+        self.assertEqual(len(self.cues()), 2)
+
+    def test_ambiguous_write_is_not_retried(self):
+        original_send = self.sink.send
+        self.sink.send = lambda frame: original_send(frame) and frame['t'] != 'ds.approval'
+        self.post('wait_start', id=C, kind='approval')
+        self.tick(0)
+        self.assertEqual(len(self.cues()), 1)  # Attempted delivery, no retry.
+        self.sink.send = original_send
+        self.tick(0.1)
+        self.tick(0.2)
+        self.assertEqual(len(self.cues()), 1)
+        self.tick(5)
+        self.assertEqual(len(self.cues()), 2)
+
+    def test_answer_and_delay_during_state_write_skip_cue(self):
+        self.post('wait_start', id=C, kind='approval')
+        original_send = self.sink.send
+
+        def answer_during_write(frame):
+            if frame['t'] == 'ds':
+                self.post('wait_end', 2, id=C)
+            return original_send(frame)
+
+        self.sink.send = answer_during_write
+        self.tick(0)
+        self.assertEqual(self.cues(), [])
+        self.sink.send = original_send
+        self.tick(1)
+        self.post('wait_start', 3, id=D, kind='approval')
+
+        def delayed_write(frame):
+            if frame['t'] == 'ds':
+                self.clock.advance(1)
+            return original_send(frame)
+
+        self.sink.send = delayed_write
+        self.tick(1.1)
+        self.assertEqual(self.cues(), [])
+        self.sink.send = original_send
+        self.tick(6.1)
+        self.assertEqual(len(self.cues()), 1)
+
+    def test_stale_relay_never_sends_approval(self):
+        self.model = Aggregator(self.clock, instance_id=1, require_relay=True)
+        self.post('wait_start', id=C, kind='approval')
+        self.tick(0)
+        self.assertEqual(self.cues(), [])
+        status = dict(v=1, event='host_status', relay=A, day=20260228, tokens=None, minor=None, currency=None)
+        self.model.accept(json.dumps(status).encode())
+        self.tick(0.1)
+        self.assertEqual(self.cues(), [])
+        self.tick(5)
+        self.assertEqual(len(self.cues()), 1)
+
+
 class UsbTests(unittest.TestCase):
     def test_short_tool_between_publisher_ticks_is_sent_for_two_seconds(self):
         clock, sink = Clock(), StubSink()

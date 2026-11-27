@@ -197,7 +197,7 @@ def main(argv=None):
         try:
             while not stop.is_set():
                 wake.clear()
-                publisher.tick(time.monotonic(), aggregate.snapshot())
+                publisher.tick(time.monotonic(), aggregate.snapshot(), aggregate.take_approval_cue)
                 if args.report_ble_status:
                     ready = sink.link.ready
                     has_connected = has_connected or ready

@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "audio/desk_audio.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -46,7 +47,7 @@ static struct {
     ui_page_id_t page, requested;
     ui_settings_shortcut_t settings_shortcut;
     buddy_prefs_t prefs;
-    bool rotation_boot_pending;
+    bool rotation_boot_pending, first_frame_pending;
     uint32_t last_rotation_error_ms;
     bool rotation_error;
     buddy_power_t power;
@@ -67,18 +68,33 @@ static bool page_is_interactive(ui_page_id_t page)
     return page != UI_PAGE_STANDBY && page != UI_PAGE_OFF;
 }
 
+static void play_sound(buddy_sound_id_t sound)
+{
+    const uint8_t volume = ui.prefs.sound_volume[sound];
+    if (volume) desk_audio_play(sound, volume);
+}
+
+void ui_click_feedback(void)
+{
+    if (page_is_interactive(ui.page) && !ui.wake_requested) play_sound(BUDDY_SOUND_TICK);
+}
+
 static void request_nav(lv_event_t *event)
 {
     if (!page_is_interactive(ui.page) || ui.wake_requested) return;
-    ui.requested = (ui_page_id_t)(uintptr_t)lv_event_get_user_data(event);
+    const ui_page_id_t target = (ui_page_id_t)(uintptr_t)lv_event_get_user_data(event);
+    if (target != ui.requested) ui_click_feedback();
+    ui.requested = target;
     ui.settings_shortcut = UI_SETTINGS_SHORTCUT_NONE;
 }
 
 static void request_settings(lv_event_t *event)
 {
     if (!page_is_interactive(ui.page) || ui.wake_requested) return;
+    const ui_settings_shortcut_t shortcut = (ui_settings_shortcut_t)(uintptr_t)lv_event_get_user_data(event);
+    if (ui.requested != UI_PAGE_SETTINGS || ui.settings_shortcut != shortcut) ui_click_feedback();
     ui.requested = UI_PAGE_SETTINGS;
-    ui.settings_shortcut = (ui_settings_shortcut_t)(uintptr_t)lv_event_get_user_data(event);
+    ui.settings_shortcut = shortcut;
 }
 
 static void make_nav_button(lv_obj_t *obj, int hit_slop)
@@ -277,6 +293,11 @@ static ds_validity_t update_model(int64_t *tick_us, bool *bridge_wake)
     /* Consume arrivals in FIFO order; render the final state once on this task. */
     for (unsigned i = 0; i < 8 && poll_source(now, &input); ++i) {
         if (input.rx_us > now) now = esp_timer_get_time();
+        if (input.kind == DS_FRAME_APPROVAL) {
+            /* A live cue, never a status snapshot or a reconnect replay. */
+            if (now - input.rx_us < 500000) play_sound(BUDDY_SOUND_APPROVAL);
+            continue;
+        }
         if (input.kind == DS_FRAME_PC) {
             pc_model_ingest(&ui.pc, &input.pc, input.rx_us);
             pc_history_ingest(&ui.pc_history, &input.pc, input.rx_us);
@@ -303,6 +324,7 @@ static ds_validity_t update_model(int64_t *tick_us, bool *bridge_wake)
             ui.ended_edge = ui.failed_edge = false;
         }
         if (now - input.rx_us >= 3 * US_PER_SECOND) continue;
+        if (events.ended && ui.real_source) play_sound(BUDDY_SOUND_FINISHED);
         if (can_bridge_wake && (events.status_changed || events.ended)) *bridge_wake = true;
         if (!was_active && !*bridge_wake) continue;
         if (ui.page == UI_PAGE_HOME || *bridge_wake) {
@@ -462,6 +484,11 @@ static void update_ui(lv_timer_t *timer)
         update_orientation(now);
         render(now, validity);
     }
+    if (ui.first_frame_pending) {
+        ui.first_frame_pending = false;
+        lv_refr_now(ui.board->display);
+        warn_power(buddy_board_light(ui.board, ui.prefs.active_light), "initial active brightness");
+    }
     /* Notice text may linger, but animation edges are consumed by one render. */
     ui.ended_edge = ui.failed_edge = false;
 #ifdef CONFIG_BUDDY_BRIDGE_RX_DIAGNOSTICS
@@ -504,8 +531,10 @@ void buddy_ui_start(buddy_board_t *board, buddy_ds_poll_fn real_source)
     ui.git_rx_us = 0;
     if (demo) mock_source_init(&ui.demo, ui.last_touch_us);
     else buddy_device_dsh_cache_restore(&ui.model, ui.last_touch_us);
-    update_ui(NULL);
-    lv_refr_now(board->display);
-    warn_power(buddy_board_light(board, ui.prefs.active_light), "initial active brightness");
-    lv_timer_create(update_ui, TICK_MS, NULL);
+    /* The adapter owns all rendering, including first paint. In particular,
+     * app_main must not run LVGL's drawing stack while holding the adapter lock. */
+    ui.first_frame_pending = true;
+    lv_timer_t *timer = lv_timer_create(update_ui, TICK_MS, NULL);
+    if (timer) lv_timer_ready(timer);
+    else ESP_LOGE(TAG, "could not create UI timer");
 }

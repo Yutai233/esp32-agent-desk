@@ -16,6 +16,11 @@ DONE_HOLD = 5
 ERROR_HOLD = 6
 ACTIVE_TTL = 15 * 60
 WAIT_TTL = 2 * 60 * 60
+APPROVAL_CUE_INTERVAL = 5.0
+APPROVAL_CUE_COUNT = 3
+# The publisher normally polls every 100 ms. Never replay an old slot after
+# a slow transport write, a sleeping host, or a reconnect.
+APPROVAL_CUE_WINDOW = 0.5
 SESSION_TTL = 3 * 60 * 60
 MAX_SESSIONS = 256
 MAX_PENDING = 128
@@ -119,6 +124,13 @@ def parse_event(body: bytes) -> dict:
 
 
 @dataclass
+class Wait:
+    kind: str
+    since: float
+    next_cue: int | None = None
+
+
+@dataclass
 class Session:
     last: float
     seq: int = 0
@@ -130,7 +142,7 @@ class Session:
     terminal_since: float = 0
     tools: dict[str, tuple[str, float]] = field(default_factory=dict)
     recent_work: tuple[str, float] | None = None
-    waits: dict[str, tuple[str, float]] = field(default_factory=dict)
+    waits: dict[str, Wait] = field(default_factory=dict)
     compacts: set[str] = field(default_factory=set)
     disposed: bool = False
 
@@ -186,8 +198,8 @@ class Aggregator:
             if now - session.last >= SESSION_TTL:
                 del self._sessions[sid]
             else:
-                for ident, (_, since) in list(session.waits.items()):
-                    if now - since >= WAIT_TTL:
+                for ident, wait in list(session.waits.items()):
+                    if now - wait.since >= WAIT_TTL:
                         del session.waits[ident]
 
     def _apply(self, ev, now):
@@ -246,7 +258,8 @@ class Aggregator:
         elif kind == "wait_start":
             if ident in s.waits or len(s.waits) >= MAX_PENDING:
                 return
-            s.waits[ident] = (ev["kind"], now)
+            wait_kind = ev["kind"]
+            s.waits[ident] = Wait(wait_kind, now, 0 if wait_kind == "approval" else None)
             s.recent_work = None
         elif kind == "wait_end":
             if s.waits.pop(ident, None) is None:
@@ -276,8 +289,8 @@ class Aggregator:
         if s.disposed:
             return 0, "idle", "空闲", ""
         if s.waits:
-            kind, _since = next(reversed(s.waits.values()))
-            return 6, "waiting", WAIT_LABELS[kind], ""
+            wait = next(reversed(s.waits.values()))
+            return 6, "waiting", WAIT_LABELS[wait.kind], ""
         if s.turn is not None and now - s.turn_since < ACTIVE_TTL:
             if s.tools:
                 tool, _started = next(reversed(s.tools.values()))
@@ -296,6 +309,25 @@ class Aggregator:
         if s.terminal == "done" and now - s.terminal_since < DONE_HOLD:
             return 1, "done", "已完成", ""
         return 0, "idle", "空闲", ""
+
+    def take_approval_cue(self, *, live: bool) -> bool:
+        """Consume due slots; return one live cue for any simultaneously due approvals."""
+        with self._lock:
+            now = self._clock()
+            live = live and (not self._require_relay or now - self._host_at < RELAY_TTL)
+            cue = False
+            for session in self._sessions.values():
+                for wait in session.waits.values():
+                    if wait.next_cue is None:
+                        continue
+                    age = now - wait.since
+                    slot = min(int(age // APPROVAL_CUE_INTERVAL), APPROVAL_CUE_COUNT - 1)
+                    if slot < wait.next_cue:
+                        continue
+                    wait.next_cue = slot + 1 if slot + 1 < APPROVAL_CUE_COUNT else None
+                    if live and age - slot * APPROVAL_CUE_INTERVAL < APPROVAL_CUE_WINDOW:
+                        cue = True
+            return cue
 
     def snapshot(self) -> Snapshot | None:
         with self._lock:

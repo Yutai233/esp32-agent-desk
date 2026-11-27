@@ -6,14 +6,18 @@
 #include "connection.h"
 #include "power.h"
 #include "sdkconfig.h"
+#include "ui_nav.h"
 #include "widgets/header.h"
 #include "widgets/primitives.h"
 
-typedef enum { PREF_ACTIVE, PREF_STANDBY, PREF_IDLE, PREF_OFF, PREF_COUNT } prefs_item_t;
+typedef enum {
+    PREF_ACTIVE, PREF_STANDBY, PREF_IDLE, PREF_OFF,
+    PREF_APPROVAL_VOLUME, PREF_FINISHED_VOLUME, PREF_TICK_VOLUME, PREF_COUNT,
+} prefs_item_t;
 typedef enum { SLIDER_TAP, SLIDER_HORIZONTAL, SLIDER_VERTICAL } slider_gesture_t;
-typedef enum { TAB_DISPLAY, TAB_CONNECTION, TAB_CARDS, TAB_POWER, TAB_COUNT } settings_tab_t;
+typedef enum { TAB_DISPLAY, TAB_CONNECTION, TAB_VOLUME, TAB_CARDS, TAB_POWER, TAB_COUNT } settings_tab_t;
 
-static const char *const tab_names[TAB_COUNT] = {"显示", "连接", "卡片", "电量"};
+static const char *const tab_names[TAB_COUNT] = {"显示", "连接", "音量", "卡片", "电量"};
 static const struct { const char *name, *description; } card_info[BUDDY_CARD_COUNT] = {
     [BUDDY_CARD_PC] = {"电脑状态", "GPU / CPU"},
     [BUDDY_CARD_HEADSET] = {"蓝牙耳机", "电量 / 音量"},
@@ -26,7 +30,8 @@ enum {
     ROW_H = 37, SETTINGS_BODY_Y = 82, SETTINGS_BODY_W = 224, SETTINGS_BODY_H = 150,
     SCROLL_BODY_H = 240 - SETTINGS_BODY_Y - UI_SCROLL_HINT_H,
     TAB_W = 66, TAB_H = 28, TAB_STEP = TAB_W + 4, TAB_LABEL_H = 16,
-    ROTATE_Y = PREF_COUNT * ROW_H, ANGLES_Y = ROTATE_Y + ROW_H, RESET_Y = ANGLES_Y + 34,
+    ROTATE_Y = (PREF_OFF + 1) * ROW_H, ANGLES_Y = ROTATE_Y + ROW_H, RESET_Y = ANGLES_Y + 34,
+    VOLUME_DETENTS = BUDDY_VOLUME_MAX / BUDDY_VOLUME_STEP + 1,
 };
 static const char *const angle_text[] = {"0°", "90°", "180°", "270°"};
 
@@ -50,6 +55,15 @@ static const struct {
     [PREF_STANDBY] = {"待机亮度", standby_options, sizeof(standby_options) / sizeof(*standby_options)},
     [PREF_IDLE] = {"进入待机", idle_options, sizeof(idle_options) / sizeof(*idle_options)},
     [PREF_OFF] = {"待机后熄屏", off_options, sizeof(off_options) / sizeof(*off_options)},
+    [PREF_APPROVAL_VOLUME] = {"待确认", NULL, VOLUME_DETENTS},
+    [PREF_FINISHED_VOLUME] = {"本轮结束", NULL, VOLUME_DETENTS},
+    [PREF_TICK_VOLUME] = {"点击音", NULL, VOLUME_DETENTS},
+};
+
+static const buddy_sound_id_t sound_for_item[PREF_COUNT] = {
+    [PREF_APPROVAL_VOLUME] = BUDDY_SOUND_APPROVAL,
+    [PREF_FINISHED_VOLUME] = BUDDY_SOUND_FINISHED,
+    [PREF_TICK_VOLUME] = BUDDY_SOUND_TICK,
 };
 
 static struct {
@@ -84,6 +98,7 @@ static void select_tab(settings_tab_t tab)
 static void settings_select(lv_event_t *event)
 {
     const settings_tab_t tab = (settings_tab_t)(uintptr_t)lv_event_get_user_data(event);
+    if (tab != settings.tab) ui_click_feedback();
     select_tab(tab);
     lv_obj_scroll_to_view(settings.tabs[tab], LV_ANIM_ON);
 }
@@ -111,15 +126,21 @@ static uint16_t prefs_value(prefs_item_t item)
     case PREF_STANDBY: return settings.prefs.standby_light;
     case PREF_IDLE: return settings.prefs.idle_seconds;
     case PREF_OFF: return settings.prefs.off_seconds;
-    default: return 0;
+    default: return settings.prefs.sound_volume[sound_for_item[item]];
     }
+}
+
+static uint16_t detent_value(prefs_item_t item, size_t detent)
+{
+    return controls[item].options ? controls[item].options[detent] : (uint16_t)(detent * BUDDY_VOLUME_STEP);
 }
 
 static void show_value(prefs_item_t item, unsigned value)
 {
     char text[24];
-    if (item == PREF_ACTIVE || item == PREF_STANDBY) snprintf(text, sizeof(text), "%u%%", value);
-    else if (value % 60 == 0) snprintf(text, sizeof(text), "%u 分钟", value / 60);
+    if (item == PREF_ACTIVE || item == PREF_STANDBY || item >= PREF_APPROVAL_VOLUME) {
+        snprintf(text, sizeof(text), "%u%%", value);
+    } else if (value % 60 == 0) snprintf(text, sizeof(text), "%u 分钟", value / 60);
     else snprintf(text, sizeof(text), "%u 秒", value);
     ui_text(settings.values[item], text);
 }
@@ -128,7 +149,7 @@ static void sync_slider(prefs_item_t item)
 {
     const uint16_t value = prefs_value(item);
     size_t detent = 0;
-    while (detent < controls[item].count && controls[item].options[detent] != value) ++detent;
+    while (detent < controls[item].count && detent_value(item, detent) != value) ++detent;
     lv_slider_set_value(settings.sliders[item], detent < controls[item].count ? (int32_t)detent : 0, LV_ANIM_OFF);
     show_value(item, value);
 }
@@ -184,7 +205,7 @@ static void settings_slider_event(lv_event_t *event)
     }
     if (scrolling) return;
 
-    const uint16_t value = controls[item].options[lv_slider_get_value(slider)];
+    const uint16_t value = detent_value(item, lv_slider_get_value(slider));
     show_value(item, value);
     if (code == LV_EVENT_VALUE_CHANGED) {
         if (item == PREF_ACTIVE || item == PREF_STANDBY) {
@@ -201,7 +222,7 @@ static void settings_slider_event(lv_event_t *event)
     case PREF_STANDBY: settings.prefs.standby_light = (uint8_t)value; break;
     case PREF_IDLE: settings.prefs.idle_seconds = value; break;
     case PREF_OFF: settings.prefs.off_seconds = value; break;
-    default: return;
+    default: settings.prefs.sound_volume[sound_for_item[item]] = (uint8_t)value; break;
     }
     settings.on_change(settings.prefs);
 }
@@ -231,6 +252,7 @@ static void settings_toggle_rotation(lv_event_t *event)
     if (!settings.prefs.auto_rotate) settings.prefs.rotation_degrees = (uint16_t)settings.active_degrees;
     sync_rotation();
     settings.on_change(settings.prefs);
+    ui_click_feedback();
 }
 
 static void settings_choose_angle(lv_event_t *event)
@@ -241,6 +263,7 @@ static void settings_choose_angle(lv_event_t *event)
     settings.prefs.rotation_degrees = degrees;
     sync_rotation();
     settings.on_change(settings.prefs);
+    ui_click_feedback();
 }
 
 static void settings_rotation_rows(lv_obj_t *parent)
@@ -283,8 +306,11 @@ static void sync_cards(void)
 
 static void choose_slot(lv_event_t *event)
 {
-    settings.selected_slot = (unsigned)(uintptr_t)lv_event_get_user_data(event);
+    const unsigned slot = (unsigned)(uintptr_t)lv_event_get_user_data(event);
+    if (slot == settings.selected_slot) return;
+    settings.selected_slot = slot;
     sync_cards();
+    ui_click_feedback();
 }
 
 static void choose_card(lv_event_t *event)
@@ -293,6 +319,7 @@ static void choose_card(lv_event_t *event)
     if (!buddy_home_cards_assign(settings.prefs.home_cards, settings.selected_slot, id)) return;
     sync_cards();
     settings.on_change(settings.prefs);
+    ui_click_feedback();
 }
 
 static void create_cards_view(lv_obj_t *view)
@@ -332,17 +359,24 @@ static void settings_reset(lv_event_t *event)
 {
     (void)event;
     buddy_prefs_t defaults = buddy_prefs_default();
-    /* This action belongs to Display; leave the user's card order alone. */
+    const bool changed = defaults.active_light != settings.prefs.active_light ||
+                         defaults.standby_light != settings.prefs.standby_light ||
+                         defaults.idle_seconds != settings.prefs.idle_seconds ||
+                         defaults.off_seconds != settings.prefs.off_seconds ||
+                         defaults.auto_rotate != settings.prefs.auto_rotate ||
+                         defaults.rotation_degrees != settings.prefs.rotation_degrees;
+    /* This action belongs to Display; keep preferences from other tabs. */
     memcpy(defaults.home_cards, settings.prefs.home_cards, sizeof(defaults.home_cards));
+    memcpy(defaults.sound_volume, settings.prefs.sound_volume, sizeof(defaults.sound_volume));
     settings.prefs = defaults;
-    for (prefs_item_t item = PREF_ACTIVE; item < PREF_COUNT; ++item) sync_slider(item);
+    for (prefs_item_t item = PREF_ACTIVE; item <= PREF_OFF; ++item) sync_slider(item);
     sync_rotation();
     settings.on_change(settings.prefs);
+    if (changed) ui_click_feedback();
 }
 
-static void settings_slider_row(lv_obj_t *parent, prefs_item_t item)
+static void settings_slider_row(lv_obj_t *parent, prefs_item_t item, int y, bool separator)
 {
-    const int y = item * ROW_H;
     lv_obj_t *row = ui_rect(parent, 0, y, 224, ROW_H, Color_CARD);
     ui_label(row, 8, 4, 128, 16, LV_TEXT_ALIGN_LEFT, Color_MUTED, controls[item].name);
     settings.values[item] = ui_label(row, 148, 6, 68, 12, LV_TEXT_ALIGN_RIGHT, Color_ACCENT, "");
@@ -372,8 +406,17 @@ static void settings_slider_row(lv_obj_t *parent, prefs_item_t item)
     lv_obj_add_event_cb(slider, settings_slider_event, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)item);
     lv_obj_add_event_cb(slider, settings_slider_event, LV_EVENT_RELEASED, (void *)(uintptr_t)item);
     lv_obj_add_event_cb(slider, settings_slider_event, LV_EVENT_PRESS_LOST, (void *)(uintptr_t)item);
-    if (item != PREF_OFF) ui_rect(parent, 8, y + ROW_H - 1, 208, 1, Color_EDGE);
+    if (separator) ui_rect(parent, 8, y + ROW_H - 1, 208, 1, Color_EDGE);
     sync_slider(item);
+}
+
+static void create_volume_view(lv_obj_t *view)
+{
+    for (prefs_item_t item = PREF_APPROVAL_VOLUME; item < PREF_COUNT; ++item) {
+        settings_slider_row(view, item, (item - PREF_APPROVAL_VOLUME) * ROW_H, item != PREF_TICK_VOLUME);
+    }
+    ui_label(view, 8, (PREF_COUNT - PREF_APPROVAL_VOLUME) * ROW_H + 8,
+             208, 12, LV_TEXT_ALIGN_LEFT, Color_MUTED, "0% 静音");
 }
 
 void ui_settings_leave(void)
@@ -407,7 +450,7 @@ void ui_settings_create(lv_obj_t *page, ui_prefs_changed_cb_t on_change,
     settings.prefs = buddy_prefs_default();
     settings.selected_slot = 0;
     ui_settings_header_create(page, &settings.badge);
-    /* Let the last tab peek into the viewport; the label stays centered. */
+    /* Let the next tab peek into the viewport; the label stays centered. */
     lv_obj_t *ribbon = ui_rect(page, 8, 44, SETTINGS_BODY_W, TAB_H + 2, Color_BG);
     lv_obj_set_clickable(ribbon, true);
     lv_obj_set_scrollable(ribbon, true);
@@ -427,13 +470,16 @@ void ui_settings_create(lv_obj_t *page, ui_prefs_changed_cb_t on_change,
     }
     select_tab(TAB_DISPLAY);
     lv_obj_t *display = settings.views[TAB_DISPLAY];
-    for (prefs_item_t item = PREF_ACTIVE; item < PREF_COUNT; ++item) settings_slider_row(display, item);
+    for (prefs_item_t item = PREF_ACTIVE; item <= PREF_OFF; ++item) {
+        settings_slider_row(display, item, item * ROW_H, item != PREF_OFF);
+    }
     settings_rotation_rows(display);
     lv_obj_t *reset = ui_panel(display, 0, RESET_Y, 222, 28);
     ui_label(reset, 8, 6, 206, 16, LV_TEXT_ALIGN_CENTER, Color_ACCENT, "恢复默认");
     lv_obj_set_clickable(reset, true);
     lv_obj_add_event_cb(reset, settings_reset, LV_EVENT_SHORT_CLICKED, NULL);
     ui_connection_create(settings.views[TAB_CONNECTION], demo);
+    create_volume_view(settings.views[TAB_VOLUME]);
     create_cards_view(settings.views[TAB_CARDS]);
     ui_power_create(settings.views[TAB_POWER]);
     ui_scroll_hint_create(&settings.scroll_hint, page, SETTINGS_BODY_Y + SCROLL_BODY_H);

@@ -177,8 +177,23 @@ static void test_cache(void)
     assert(model.has_snapshot && !model.has_state_time);
 }
 
+static void test_approval_cue_is_not_state_or_heartbeat(void)
+{
+    dsh_model_t model;
+    dsh_model_init(&model);
+    ds_input_t cue = {.kind = DS_FRAME_APPROVAL, .rx_us = US(1)};
+    assert(!dsh_model_ingest(&model, &cue).accepted);
+    assert(dsh_model_validity(&model, cue.rx_us) == DS_OFFLINE);
+    assert(state(&model, 2, DS_WAITING, true, 1, 8) == DS_NOTICE_WAITING);
+    cue.rx_us = US(7);
+    assert(!dsh_model_ingest(&model, &cue).accepted);
+    assert(model.last_link_us == US(2) && model.last_state_us == US(2));
+    assert(model.state == DS_WAITING && model.done_counter == 8);
+}
+
 int main(void)
 {
+    test_approval_cue_is_not_state_or_heartbeat();
     test_freshness();
     test_counters_and_priorities();
     test_mock();

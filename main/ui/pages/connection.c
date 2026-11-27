@@ -1,6 +1,7 @@
 #include "connection.h"
 
 #include <stdio.h>
+#include "ui_nav.h"
 #include "widgets/primitives.h"
 
 enum { BONDS_Y = 152, BOND_ROWS_Y = 22, BOND_ROW_H = 25, BOND_ROW_STEP = 29 };
@@ -122,6 +123,7 @@ static void request(buddy_connection_action_t action)
 static void tap_action(lv_event_t *event)
 {
     if (connection.demo || !connection.status.ble_available || connection.status.pending) return;
+    connection.request_rejected = false;
     const bool clear = lv_event_get_current_target_obj(event) == connection.clear;
     if (clear) {
         if (connection.status.pairing_seconds) return;
@@ -132,6 +134,7 @@ static void tap_action(lv_event_t *event)
     } else {
         request(connection.status.pairing_seconds ? BUDDY_CONNECTION_CANCEL_PAIR : BUDDY_CONNECTION_PAIR);
     }
+    if (!connection.request_rejected) ui_click_feedback();
     render();
 }
 

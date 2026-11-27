@@ -10,7 +10,8 @@ buddy_prefs_t buddy_prefs_default(void)
 #endif
     return (buddy_prefs_t){.standby_light = 20, .idle_seconds = idle, .off_seconds = off,
         .active_light = 100, .auto_rotate = true,
-        .home_cards = {BUDDY_CARD_PC, BUDDY_CARD_HEADSET, BUDDY_CARD_GIT}};
+        .home_cards = {BUDDY_CARD_PC, BUDDY_CARD_HEADSET, BUDDY_CARD_GIT},
+        .sound_volume = {[BUDDY_SOUND_APPROVAL] = 60, [BUDDY_SOUND_FINISHED] = 60, [BUDDY_SOUND_TICK] = 30}};
 }
 
 bool buddy_home_cards_valid(const uint8_t cards[BUDDY_HOME_SLOT_COUNT])
@@ -37,6 +38,9 @@ bool buddy_home_cards_assign(uint8_t cards[BUDDY_HOME_SLOT_COUNT], unsigned slot
 
 bool buddy_prefs_valid(buddy_prefs_t p)
 {
+    for (unsigned i = 0; i < BUDDY_SOUND_COUNT; ++i) {
+        if (p.sound_volume[i] > BUDDY_VOLUME_MAX || p.sound_volume[i] % BUDDY_VOLUME_STEP != 0) return false;
+    }
     const bool valid_rotation = p.rotation_degrees <= 270 && p.rotation_degrees % 90 == 0;
     return valid_rotation && buddy_home_cards_valid(p.home_cards) &&
            p.active_light >= 10 && p.active_light <= 100 && p.active_light % 10 == 0 &&

@@ -2,11 +2,10 @@
 
 #include "bridge_connection.h"
 #include "bridge_protocol.h"
+#include "bridge_task_queue.h"
 #include "device/board_metrics.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
@@ -41,6 +40,7 @@ static QueueHandle_t view_queue;
 #define RX_TASK_STACK_BYTES 4096
 
 static bridge_parser_t parser;
+static bridge_task_queue_t rx_queue_memory;
 static QueueHandle_t rx_queue;
 #ifdef CONFIG_BUDDY_BRIDGE_BLE
 static bool usb_ready;
@@ -187,7 +187,8 @@ static void rx_task(void *arg)
 esp_err_t bridge_rx_start(void)
 {
     if (started_queue()) return ESP_OK;
-    QueueHandle_t queue = xQueueCreate(RX_QUEUE_DEPTH, sizeof(ds_input_t));
+    /* Only the parser and UI tasks use this queue. Keep the USB ISR ring in DRAM. */
+    QueueHandle_t queue = bridge_task_queue_create(&rx_queue_memory, RX_QUEUE_DEPTH, sizeof(ds_input_t));
     if (!queue) return ESP_ERR_NO_MEM;
     usb_serial_jtag_driver_config_t config = {.rx_buffer_size = USB_RX_RING_SIZE, .tx_buffer_size = 256};
     const esp_err_t err = usb_serial_jtag_driver_install(&config);
@@ -196,7 +197,7 @@ esp_err_t bridge_rx_start(void)
     if (!usb_ready) ESP_LOGW("bridge_rx", "USB RX unavailable: %s", esp_err_to_name(err));
 #else
     if (err != ESP_OK) {
-        vQueueDelete(queue);
+        bridge_task_queue_delete(&rx_queue_memory, queue);
         return err;
     }
 #endif
@@ -210,7 +211,7 @@ esp_err_t bridge_rx_start(void)
         view_queue = NULL;
 #endif
         if (err == ESP_OK) usb_serial_jtag_driver_uninstall();
-        vQueueDelete(queue);
+        bridge_task_queue_delete(&rx_queue_memory, queue);
         return ESP_ERR_NO_MEM;
     }
     /* A successful queue remains valid for the lifetime of the firmware. */

@@ -5,3 +5,7 @@
 /sdkconfig.ble.local*
 /preview-source.local.txt
 __pycache__/
+
+# Local finished cue: redistribution rights for the JiJiDown source are unconfirmed.
+/finished.wav
+/main/audio/assets/finished.local.pcm

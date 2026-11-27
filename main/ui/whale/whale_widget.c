@@ -24,15 +24,20 @@ static inline unsigned scaled_run(unsigned source_pos)
     return source_pos % 3 == 2 ? 2 : 3;
 }
 static lv_draw_buf_t whale_buf;
+#ifdef ESP_PLATFORM
+static uint8_t *decoded_pixels;
+#else
+static uint8_t decoded_pixels[WHALE_W * WHALE_H];
+#endif
 
 static bool init_draw_buf(void)
 {
     if (whale_buf.data) return true;
 #ifdef ESP_PLATFORM
-    /* This is a CPU-rendered image source, not an LCD DMA transfer strip.
-     * Reserve its storage once in PSRAM, leaving internal heap for drivers. */
-    void *pixels = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN, WHALE_DRAW_BYTES,
-                                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    /* Both the canvas and its decode scratch are CPU-only, not LCD DMA strips. */
+    uint8_t *pixels = heap_caps_aligned_alloc(LV_DRAW_BUF_ALIGN,
+                                             WHALE_DRAW_BYTES + WHALE_W * WHALE_H,
+                                             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!pixels) {
         ESP_LOGE("whale", "Could not allocate the PSRAM canvas");
         return false;
@@ -49,12 +54,14 @@ static bool init_draw_buf(void)
 #endif
         return false;
     }
+#ifdef ESP_PLATFORM
+    decoded_pixels = pixels + WHALE_DRAW_BYTES;
+#endif
     lv_draw_buf_set_flag(&whale_buf, LV_IMAGE_FLAGS_MODIFIABLE);
     return true;
 }
 
 static lv_obj_t *canvas;
-static uint8_t decoded_pixels[WHALE_W * WHALE_H];
 static uint16_t palette565[WHALE_PALETTE_COUNT];
 static uint16_t shown_frame;
 

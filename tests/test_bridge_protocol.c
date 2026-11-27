@@ -332,8 +332,31 @@ static void test_git_push(void)
     assert(out.count == 6 && out.inputs[5].kind == DS_FRAME_PING);
 }
 
+static void test_approval_cue(void)
+{
+    bridge_parser_t parser;
+    captured_t out = {0};
+    bridge_parser_init(&parser);
+    /* Entire cue, including newline, fits a minimum-size BLE GATT write. */
+    static const char cue[] = "{\"t\":\"ds.approval\"}\n";
+    _Static_assert(sizeof(cue) - 1 == 20, "approval cue no longer fits BLE");
+    feed(&parser, &out, "{\"t\":\"ds.appr", 200);
+    assert(out.count == 0);
+    feed(&parser, &out, "oval\"}\n", 210);
+    assert(out.count == 1 && out.inputs[0].kind == DS_FRAME_APPROVAL && out.inputs[0].rx_us == 210);
+    feed(&parser, &out, "{\"t\":\"ds.approval\",\"t\":\"ds.approval\"}\n"
+                        "{\"t\":\"ds.approval\",\"state\":\"waiting\"}\n"
+                        "{\"t\":\"ds.approval\",\"cpu\":0}\n"
+                        "{\"t\":\"ds.approval\",\"ahead\":0}\n"
+                        "{\"t\":\"ds.approval\",\"id\":\"private\"}\n", 220);
+    assert(out.count == 1 && parser.stats.invalid == 5);
+    feed(&parser, &out, cue, 230);
+    assert(out.count == 2 && out.inputs[1].kind == DS_FRAME_APPROVAL && out.inputs[1].rx_us == 230);
+}
+
 int main(void)
 {
+    test_approval_cue();
     test_git_push();
     test_headset();
     test_pc_metrics();

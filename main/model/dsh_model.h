@@ -10,7 +10,10 @@
 #define DSH_LINK_TTL_US INT64_C(10000000)
 #define DSH_STATE_TTL_US INT64_C(15000000)
 
-typedef enum { DS_FRAME_PING, DS_FRAME_STATE, DS_FRAME_PC, DS_FRAME_HEADSET, DS_FRAME_GIT_PUSH } ds_frame_kind_t;
+typedef enum {
+    DS_FRAME_PING, DS_FRAME_STATE, DS_FRAME_PC, DS_FRAME_HEADSET, DS_FRAME_GIT_PUSH,
+    DS_FRAME_APPROVAL, /* Live cue; consume out of band, not as DSH state. */
+} ds_frame_kind_t;
 typedef enum { DS_IDLE, DS_WORKING, DS_WAITING, DS_ERROR, DS_DONE } ds_state_t;
 typedef enum { DS_PHASE_UNKNOWN, DS_PHASE_THINKING, DS_PHASE_WORKING, DS_PHASE_COMPACTING } ds_phase_t;
 typedef enum { DS_OFFLINE, DS_UNSYNCED, DS_STALE, DS_FRESH } ds_validity_t;

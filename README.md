@@ -6,15 +6,13 @@
 
 ## 功能预览
 
-| ESP32 真机实拍：工位运行中 | 桌面预览：鲸娘庆祝「本轮完成」 |
-| --- | --- |
-| <img src="docs/screenshots/agent-desk-hardware.jpg" width="360" alt="USB 连接的 ESP32 实机，工位显示思考中、电脑状态、耳机和 Token 用量"> | <img src="docs/screenshots/agent-desk-home.png" width="360" alt="桌面预览工位主页：鲸娘庆祝本轮完成"> |
-
-除了真机实拍，设备界面图片均来自 480×480 Windows SDL Preview。预览使用演示数据，余额和 Token 显示为 `—`；没有开发板也可以[运行桌面预览](#windows-实时预览和主机测试)。
-
-| DSH 详情：任务、余额和 Token | 设备：最近 5 分钟的电脑状态 | 卡片设置：自选三张主页卡片 |
+| 真机实拍：工位主页（蓝牙连接） | 真机实拍：DSH 详情 | 真机实拍：设备监控 |
 | --- | --- | --- |
-| ![DSH 详情：当前任务、账户余额和 Token 用量](docs/screenshots/agent-desk-detail.png) | ![设备页：GPU 温度、CPU 和内存走势](docs/screenshots/agent-desk-devices.png) | ![卡片设置页：可选卡片和三个主页槽位](docs/screenshots/agent-desk-cards.png) |
+| <img src="docs/screenshots/agent-desk-hardware-home.jpg" width="300" alt="工位主页：鲸娘处于思考中，右侧显示电脑状态、耳机和 Token 用量"> | <img src="docs/screenshots/agent-desk-hardware-detail.jpg" width="300" alt="DSH 详情页：当前任务状态、账户余额和近七日 Token 用量"> | <img src="docs/screenshots/agent-desk-hardware-devices.jpg" width="300" alt="设备页：最近五分钟的 GPU 温度、CPU 占用和内存占用"> |
+
+| 真机实拍：USB 连接 | 桌面预览：卡片设置 |
+| --- | --- |
+| <img src="docs/screenshots/agent-desk-hardware.jpg" width="300" alt="USB 连接的 ESP32 实机，工位显示思考中、电脑状态、耳机和 Token 用量"> | <img src="docs/screenshots/agent-desk-cards.png" width="300" alt="卡片设置页：可选卡片和三个主页槽位"> |
 
 ## 现在能做什么
 
@@ -22,6 +20,14 @@
 - 工位主页左侧是鲸娘，根据用户设备和Deepseek Harness的不同状态映射不同的鲸娘状态：例如蓝牙耳机播放→音乐鲸娘、GPU温度过高→swim鲸娘和图中的思考中→thinking鲸娘。
 - 工位主页右侧默认依次是电脑状态、耳机、待推送等三个卡片，可在设置里替换或调整顺序，可调整项如**下文所示**。
 
+
+### 提示音音量
+
+设备的 **设置 → 音量** 位于「连接」与「卡片」之间，可独立设置「待确认」「本轮结束」「点击音」。音量从 0% 到 100%，每档 10%；0% 表示静音。松手后保存，重启仍保留。
+
+- **待确认**：新版主机桥接只对权限确认请求发出提示。出现时响一次，仍未确认时约 5 秒、10 秒各提醒一次；回答后停止，普通提问和断线重连不补播。
+- **本轮结束**：已在线的会话有新的本轮结束事件时响一次；开机或重连同步旧状态不播放。`finished` 音效取自 JiJiDown，仅供本地构建，公开仓库不包含它；见[音效素材说明](<main/audio/assets/README.md>)。
+- **点击音**：切换页面、设置标签或有效按钮短按时响；点空白、滑动或拖动滑杆不响，播放其他提示音时也不插播。
 
 ### 主页卡片设置
 

@@ -1,4 +1,5 @@
 #include "board.h"
+#include "audio/desk_audio.h"
 #include "bridge_rx.h"
 #include "device.h"
 #include "ui.h"
@@ -51,6 +52,7 @@ void app_main(void)
     ESP_ERROR_CHECK(buddy_board_light(&board, 100));
 #else
     buddy_ui_start(&board, source);
+    desk_audio_start();
 #endif
     esp_lv_adapter_unlock();
     ESP_LOGI("buddy", "UI ready; internal DMA free=%zu max block=%zu",

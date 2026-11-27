@@ -158,10 +158,14 @@ class Publisher:
         self._pc_due = 0.0
         self._git_due = 0.0
 
-    def tick(self, now, snapshot):
+    def tick(self, now, snapshot, take_approval_cue=None):
         if not self._sink.ensure():
             self._reset()
+            if take_approval_cue is not None:
+                take_approval_cue(live=False)
             return
+        # The first tick on a connection is a handshake, not a cue replay.
+        live = self._ping_due != 0.0
         if now >= self._ping_due:
             if not self._sink.send(ping_frame()):
                 self._reset()
@@ -176,6 +180,12 @@ class Publisher:
                 return
             self._last = snapshot
             self._state_due = now + STATE_INTERVAL
+        # Check the live waits after state writes, which may block on BLE.
+        # Do not queue this one-shot or retry it after an ambiguous write.
+        if take_approval_cue is not None and take_approval_cue(live=live):
+            if not self._sink.send({'t': 'ds.approval'}):
+                self._reset()
+                return
         if self._pc_sample is not None and now >= self._pc_due:
             if not self._sink.send(pc_frame(self._pc_sample())):
                 self._reset()

@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "ui_nav.h"
 #include "device.h"
+#include "audio/desk_audio.h"
 #include "bridge_connection.h"
 #include "bridge_protocol.h"
 #include "pages/home.h"
@@ -34,6 +35,15 @@ static ds_input_t replay_fifo[16];
 static size_t replay_read, replay_write;
 static buddy_connection_status_t connection_status;
 static unsigned connection_actions[3];
+static unsigned sound_requests[BUDDY_SOUND_COUNT];
+static uint8_t last_volume[BUDDY_SOUND_COUNT];
+
+void desk_audio_play(buddy_sound_id_t sound, uint8_t volume)
+{
+    assert((unsigned)sound < BUDDY_SOUND_COUNT && volume > 0 && volume <= BUDDY_VOLUME_MAX);
+    ++sound_requests[sound];
+    last_volume[sound] = volume;
+}
 
 buddy_connection_status_t buddy_connection_status(int64_t now_us)
 {
@@ -1158,8 +1168,8 @@ static void cards_case(bool snapshots)
     assert(pixel(218, 44) == Color_EDGE && pixel(231, 44) == Color_EDGE && pixel(232, 44) == Color_BG);
     for (int x = 219; x < 232; ++x) assert(pixel(x, 56) == Color_CARD); /* Only the tab surface peeks in. */
     snapshot(snapshots, "cards-tabs.ppm");
-    swipe_at(209, 155, 57);
-    advance(300);
+    swipe_at(218, 64, 57);
+    advance(350);
     snapshot(snapshots, "cards-tabs-scrolled.ppm");
     lv_obj_t *settings_page = lv_obj_get_child(lv_screen_active(), UI_PAGE_SETTINGS);
     lv_obj_t *ribbon = lv_obj_get_child(settings_page, 1);
@@ -1222,7 +1232,7 @@ static void cards_case(bool snapshots)
     expect_text("0");
 
     tap(21, 18);
-    swipe_at(85, 156, 57);
+    swipe_at(60, 216, 57);
     advance(300);
     tap(30, 57);
     touch(true, 180, 109, 80);
@@ -1384,6 +1394,56 @@ static void connection_case(bool snapshots)
     puts("PASS: connection status, animated scroll hint, saved bonds, PIN, cancel and confirmed deletion");
 }
 
+static void audio_case(void)
+{
+    static const char approval[] = "{\"t\":\"ds.approval\"}\n";
+    assert(!sound_requests[BUDDY_SOUND_TICK] && !sound_requests[BUDDY_SOUND_FINISHED]);
+    tap(109, 223); /* Blank background. */
+    assert(sound_requests[BUDDY_SOUND_TICK] == 0);
+    tap(21, 18); /* Settings gear. */
+    page_is(UI_PAGE_SETTINGS);
+    assert(sound_requests[BUDDY_SOUND_TICK] == 1 && last_volume[BUDDY_SOUND_TICK] == 30);
+    tap(181, 57); /* Volume tab. */
+    expect_text("点击音");
+    tap(181, 57); /* Already selected. */
+    assert(sound_requests[BUDDY_SOUND_TICK] == 2);
+    touch(true, 139, 146, 80);
+    touch(true, 216, 146, 80);
+    touch(false, 216, 146, 100);
+    assert(sound_requests[BUDDY_SOUND_TICK] == 2 && saved.sound_volume[BUDDY_SOUND_FINISHED] == 100);
+
+    feed_wire(approval);
+    advance(100);
+    assert(sound_requests[BUDDY_SOUND_APPROVAL] == 1 && last_volume[BUDDY_SOUND_APPROVAL] == 60);
+    bridge_parser_feed(&replay_parser, (const uint8_t *)approval, sizeof(approval) - 1,
+                       esp_timer_get_time() - 600000, parsed, NULL);
+    advance(100);
+    assert(sound_requests[BUDDY_SOUND_APPROVAL] == 1);
+    ds("waiting", 10, 4); /* Initial sync or a plain question has no audio event. */
+    advance(100);
+    assert(sound_requests[BUDDY_SOUND_APPROVAL] == 1 && sound_requests[BUDDY_SOUND_FINISHED] == 0);
+    ds("idle", 10, 5);
+    advance(100);
+    assert(sound_requests[BUDDY_SOUND_FINISHED] == 1 && last_volume[BUDDY_SOUND_FINISHED] == 100);
+    ds("idle", 10, 5); /* Duplicate. */
+    ds("waiting", 11, 20); /* Host restart, don't play its old counter. */
+    advance(100);
+    assert(sound_requests[BUDDY_SOUND_APPROVAL] == 1 && sound_requests[BUDDY_SOUND_FINISHED] == 1);
+
+    tap(22, 109);
+    tap(22, 146);
+    tap(22, 183);
+    for (unsigned i = 0; i < BUDDY_SOUND_COUNT; ++i) assert(saved.sound_volume[i] == 0);
+    feed_wire(approval);
+    ds("idle", 11, 21);
+    advance(100);
+    tap(21, 18);
+    page_is(UI_PAGE_HOME);
+    assert(sound_requests[BUDDY_SOUND_TICK] == 2 && sound_requests[BUDDY_SOUND_APPROVAL] == 1 &&
+           sound_requests[BUDDY_SOUND_FINISHED] == 1);
+    puts("PASS: click feedback, live approval only, completion edges, and independent mute/volume");
+}
+
 int main(int argc, char **argv)
 {
     const bool snapshots = argc == 2 && strcmp(argv[1], "--snapshots") == 0;
@@ -1409,8 +1469,9 @@ int main(int argc, char **argv)
     const bool connection_snapshots = argc == 2 && strcmp(argv[1], "--connection-snapshots") == 0;
     const bool connection_test = connection_snapshots || (argc == 2 && strcmp(argv[1], "--connection-test") == 0);
     const bool bubble_test = argc == 2 && strcmp(argv[1], "--bubble-test") == 0;
+    const bool audio_test = argc == 2 && strcmp(argv[1], "--audio-test") == 0;
     live_replay = cache_test || bridge_wake_test || usage_test || toast_snapshot || pc_test || headset_test || git_test ||
-                  devices_test || cards_test || connection_test || bubble_test ||
+                  devices_test || cards_test || connection_test || bubble_test || audio_test ||
                   (argc == 2 && strcmp(argv[1], "--usb-replay") == 0);
     if (cache_test) {
         dsh_model_t model;
@@ -1433,8 +1494,15 @@ int main(int argc, char **argv)
     lv_indev_set_read_cb(board.touch, read_touch);
     if (live_replay) bridge_parser_init(&replay_parser);
     if (offline_snapshot) power = buddy_power_decode(0x28, 0x20, 78);
+    const unsigned boot_brightness = brightness, boot_flushes = flushes;
     buddy_ui_start(&board, live_replay || offline_snapshot ? replay_poll : NULL);
+    assert(brightness == boot_brightness && flushes == boot_flushes);
     advance(100);
+    assert(flushes > boot_flushes && brightness == buddy_device_prefs().active_light);
+    if (audio_test) {
+        audio_case();
+        return 0;
+    }
     if (connection_test) {
         connection_case(connection_snapshots);
         return 0;
@@ -1716,7 +1784,39 @@ int main(int argc, char **argv)
     expect_text("演示模式");
     expect_text("需在真机上操作");
     assert(!contains_text(lv_screen_active(), "2.16 AMOLED"));
-    tap(225, 57); /* The visible edge is enough to select Power. */
+    tap(181, 57);
+    expect_text("待确认");
+    expect_text("本轮结束");
+    expect_text("点击音");
+    expect_text("60%");
+    expect_text("30%");
+    expect_text("0% 静音");
+    assert(!scroll_arrow_row());
+    snapshot(snapshots, "settings-volume.ppm");
+    tap(22, 109);
+    assert(saves == 6 && saved.sound_volume[BUDDY_SOUND_APPROVAL] == 0 &&
+           saved.sound_volume[BUDDY_SOUND_FINISHED] == 60 && saved.sound_volume[BUDDY_SOUND_TICK] == 30);
+    expect_text("0%");
+    touch(true, 139, 146, 80);
+    touch(true, 216, 146, 80);
+    expect_text("100%");
+    assert(saves == 6);
+    touch(false, 216, 146, 100);
+    assert(saves == 7 && saved.sound_volume[BUDDY_SOUND_APPROVAL] == 0 &&
+           saved.sound_volume[BUDDY_SOUND_FINISHED] == 100 && saved.sound_volume[BUDDY_SOUND_TICK] == 30);
+    tap(120, 183);
+    expect_text("50%");
+    assert(saves == 8 && saved.sound_volume[BUDDY_SOUND_APPROVAL] == 0 &&
+           saved.sound_volume[BUDDY_SOUND_FINISHED] == 100 && saved.sound_volume[BUDDY_SOUND_TICK] == 50);
+    tap(120, 183);
+    assert(saves == 8);
+    tap(41, 57);
+    tap(114, 215); /* Display's reset does not change audio preferences. */
+    assert(saves == 9 && saved.sound_volume[BUDDY_SOUND_APPROVAL] == 0 &&
+           saved.sound_volume[BUDDY_SOUND_FINISHED] == 100 && saved.sound_volume[BUDDY_SOUND_TICK] == 50);
+    swipe_at(218, 64, 57);
+    advance(350);
+    tap(197, 57);
     advance(350);
     page_is(UI_PAGE_SETTINGS);
     expect_text("设置");
@@ -1761,7 +1861,9 @@ int main(int argc, char **argv)
     advance(100);
     assert(pixel(112, 128) == rgb(0x16161C)); /* Gauge updates do not restart the wipe. */
     snapshot(snapshots, "power.ppm");
-    tap(56, 57);
+    swipe_at(60, 216, 57);
+    advance(350);
+    tap(111, 57);
     page_is(UI_PAGE_SETTINGS);
     expect_text("数据通道");
     expect_text("演示模式");

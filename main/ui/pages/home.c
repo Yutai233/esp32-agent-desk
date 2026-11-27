@@ -116,6 +116,7 @@ static void whale_touch(lv_event_t *event)
             const int32_t middle = area.x1 + lv_area_get_width(&area) / 2;
             home.pending_poke = home.press_origin.x < middle ? WHALE_ANIM_POKE_LEFT : WHALE_ANIM_POKE_RIGHT;
             home.bubble_pending = true;
+            ui_click_feedback();
         }
         home.touch_armed = false;
     }
