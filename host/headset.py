@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -75,13 +76,15 @@ class HeadsetSource:
                 return False
         return True
 
-    def _start(self):
+    def _start(self, scratch=None):
         root = Path(__file__).resolve().parent
         powershell = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
         script = (root / 'headset.ps1').read_text(encoding='utf-8')
         command = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
         env = {**os.environ, 'BUDDY_HEADSET_NATIVE': str(root / 'headset_native.cs')}
         env['AGENT_BUDDY_HEADSET_NAME'] = env.get('AGENT_BUDDY_HEADSET_NAME', '').strip()
+        if scratch is not None:
+            env.update(TEMP=scratch, TMP=scratch)
         return subprocess.Popen([str(powershell), '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', command],
                                 env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
@@ -89,18 +92,28 @@ class HeadsetSource:
     def poll(self, stop, wake):
         if sys.platform != 'win32':
             return
+        warned = False
         while not stop.is_set():
-            proc = None
+            proc = scratch = None
             try:
+                # Windows PowerShell's Add-Type compiles C# at startup. A new
+                # per-worker directory keeps its output out of the shared Temp
+                # directory, which can be inaccessible under a hosted Python.
+                try:
+                    scratch = tempfile.TemporaryDirectory(prefix='build-headset-',
+                        dir=Path(__file__).resolve().parent.parent, ignore_cleanup_errors=True)
+                except OSError:
+                    pass  # Read-only project copies can use Windows' default Temp.
                 with self._lock:
                     if stop.is_set():
                         return
-                    proc = self._proc = self._start()
+                    proc = self._proc = self._start(scratch.name if scratch else None)
                 while not stop.is_set():
                     line = proc.stdout.readline(512)
                     if not line or not line.endswith(b'\n'):
                         break
                     if self.accept(line, time.monotonic()):
+                        warned = False
                         wake.set()
             except (OSError, ValueError):
                 pass
@@ -114,8 +127,17 @@ class HeadsetSource:
                     proc.wait()
                     with self._lock:
                         self._proc = None
+                if scratch is not None:
+                    scratch.cleanup()
                 self._reset()
                 wake.set()
+            if not stop.is_set() and not warned:
+                # Do not forward the raw PowerShell error (it can include local paths).
+                try:
+                    print('ESP32 Agent Desk headset: Windows sampler stopped; retrying.', file=sys.stderr)
+                except (OSError, ValueError):
+                    pass
+                warned = True
             stop.wait(5)
 
     def close(self):

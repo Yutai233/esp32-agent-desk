@@ -44,7 +44,7 @@ static struct {
     bool ended_edge, failed_edge;
     lv_obj_t *pages[UI_PAGE_COUNT];
     ui_page_id_t page, requested;
-    bool settings_power_requested;
+    ui_settings_shortcut_t settings_shortcut;
     buddy_prefs_t prefs;
     bool rotation_boot_pending;
     uint32_t last_rotation_error_ms;
@@ -71,15 +71,14 @@ static void request_nav(lv_event_t *event)
 {
     if (!page_is_interactive(ui.page) || ui.wake_requested) return;
     ui.requested = (ui_page_id_t)(uintptr_t)lv_event_get_user_data(event);
-    ui.settings_power_requested = false;
+    ui.settings_shortcut = UI_SETTINGS_SHORTCUT_NONE;
 }
 
-static void request_settings_power(lv_event_t *event)
+static void request_settings(lv_event_t *event)
 {
-    (void)event;
     if (!page_is_interactive(ui.page) || ui.wake_requested) return;
     ui.requested = UI_PAGE_SETTINGS;
-    ui.settings_power_requested = true;
+    ui.settings_shortcut = (ui_settings_shortcut_t)(uintptr_t)lv_event_get_user_data(event);
 }
 
 static void make_nav_button(lv_obj_t *obj, int hit_slop)
@@ -95,10 +94,10 @@ void ui_nav_link(lv_obj_t *obj, ui_page_id_t target, int hit_slop)
     lv_obj_add_event_cb(obj, request_nav, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)target);
 }
 
-void ui_nav_settings_power(lv_obj_t *obj, int hit_slop)
+void ui_nav_settings(lv_obj_t *obj, ui_settings_shortcut_t shortcut, int hit_slop)
 {
     make_nav_button(obj, hit_slop);
-    lv_obj_add_event_cb(obj, request_settings_power, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_add_event_cb(obj, request_settings, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)shortcut);
 }
 
 static void input_event(lv_event_t *event)
@@ -125,7 +124,7 @@ static void input_event(lv_event_t *event)
             abs(point.x - ui.touch_origin.x) <= UI_PX(10) && abs(point.y - ui.touch_origin.y) <= UI_PX(10)) {
             lv_indev_wait_release(indev);
             ui.requested = UI_PAGE_HOME;
-            ui.settings_power_requested = false;
+            ui.settings_shortcut = UI_SETTINGS_SHORTCUT_NONE;
         }
         break;
     }
@@ -187,6 +186,7 @@ static void render(int64_t now, ds_validity_t validity)
         if (ui.page == UI_PAGE_HOME) {
             if (ui.ended_edge) ui_home_notice_edge(DS_NOTICE_DONE, now);
             if (ui.failed_edge) ui_home_notice_edge(DS_NOTICE_ERROR, now);
+            ui_home_set_transport(ui.real_source ? buddy_connection_status(now).transport : BUDDY_TRANSPORT_OFFLINE);
             ui_home_update(&content, ui.power, validity, ui.model.state, ui.model.phase,
                            pc_model_read(&ui.pc, now), ui.pc.thermal, ui.pc_hot_edge, ui.headset.status,
                            &ui.model.metrics, ui.model.has_snapshot && validity != DS_FRESH, now);
@@ -214,6 +214,7 @@ static void change_page(ui_page_id_t page, int64_t now, bool keep_notice)
     ui_visible(ui.pages[ui.page], false);
     if (ui.page == UI_PAGE_HOME) ui_home_set_visible(false, now);
     else if (ui.page == UI_PAGE_DETAIL) ui_detail_leave();
+    else if (ui.page == UI_PAGE_SETTINGS) ui_settings_leave();
     else if (ui.page == UI_PAGE_STANDBY) ui_standby_leave();
     if (!keep_notice) {
         ui.notice = DS_NOTICE_NONE;
@@ -352,7 +353,7 @@ static void wake_home(int64_t now, ds_validity_t validity, bool bridge_wake)
 {
     const bool off = ui.page == UI_PAGE_OFF;
     ui.wake_requested = false;
-    ui.settings_power_requested = false;
+    ui.settings_shortcut = UI_SETTINGS_SHORTCUT_NONE;
     ui.requested = UI_PAGE_HOME;
     ui.last_touch_us = now;
     warn_power(buddy_board_light(ui.board, 0), "wake blanking");
@@ -368,10 +369,14 @@ static void update_display_state(int64_t now)
 {
     if (page_is_interactive(ui.page)) {
         if (ui.requested != ui.page) change_page(ui.requested, now, false);
-        if (ui.settings_power_requested) {
-            ui.settings_power_requested = false;
-            if (ui.page == UI_PAGE_SETTINGS) ui_settings_show_power();
+        if (ui.page == UI_PAGE_SETTINGS) {
+            switch (ui.settings_shortcut) {
+            case UI_SETTINGS_SHORTCUT_POWER: ui_settings_show_power(); break;
+            case UI_SETTINGS_SHORTCUT_CONNECTION: ui_settings_show_connection(); break;
+            case UI_SETTINGS_SHORTCUT_NONE: break;
+            }
         }
+        ui.settings_shortcut = UI_SETTINGS_SHORTCUT_NONE;
         if (lv_indev_get_state(ui.board->touch) == LV_INDEV_STATE_PRESSED) ui.last_touch_us = now;
         if (now - ui.last_touch_us >= ui.prefs.idle_seconds * US_PER_SECOND) {
             change_page(UI_PAGE_STANDBY, now, false);

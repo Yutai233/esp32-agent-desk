@@ -12,6 +12,12 @@ typedef enum {
     UI_PAGE_COUNT
 } ui_page_id_t;
 
+typedef enum {
+    UI_SETTINGS_SHORTCUT_NONE,
+    UI_SETTINGS_SHORTCUT_POWER,
+    UI_SETTINGS_SHORTCUT_CONNECTION,
+} ui_settings_shortcut_t;
+
 /* Clicks only queue navigation; the controller applies it on the next tick. */
 void ui_nav_link(lv_obj_t *obj, ui_page_id_t target, int hit_slop);
-void ui_nav_settings_power(lv_obj_t *obj, int hit_slop);
+void ui_nav_settings(lv_obj_t *obj, ui_settings_shortcut_t shortcut, int hit_slop);

@@ -1,5 +1,6 @@
 #include "bridge_rx.h"
 
+#include "bridge_connection.h"
 #include "bridge_protocol.h"
 #include "device/board_metrics.h"
 #include "driver/usb_serial_jtag.h"
@@ -8,6 +9,11 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
+
+#ifdef CONFIG_BUDDY_BRIDGE_BLE
+#include "bridge_ble.h"
+#include "esp_log.h"
+#endif
 
 #if defined(CONFIG_BUDDY_BRIDGE_RX_DIAGNOSTICS) && defined(CONFIG_ESP_CONSOLE_UART) && \
     CONFIG_ESP_CONSOLE_UART_NUM == 0 && !defined(CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG)
@@ -36,7 +42,12 @@ static QueueHandle_t view_queue;
 
 static bridge_parser_t parser;
 static QueueHandle_t rx_queue;
+#ifdef CONFIG_BUDDY_BRIDGE_BLE
+static bool usb_ready;
+#endif
 static bridge_rx_stats_t stats;
+static int64_t last_link_us = -1;
+static uint32_t last_link_epoch;
 static struct {
     git_push_t value;
     int64_t rx_us;
@@ -47,6 +58,7 @@ static portMUX_TYPE rx_lock = portMUX_INITIALIZER_UNLOCKED;
 typedef struct {
     QueueHandle_t queue;
     uint32_t dropped;
+    bool link_seen;
 } receiver_t;
 
 static QueueHandle_t started_queue(void)
@@ -60,6 +72,7 @@ static QueueHandle_t started_queue(void)
 static void enqueue(void *ctx, const ds_input_t *input)
 {
     receiver_t *rx = ctx;
+    if (input->kind == DS_FRAME_PING || input->kind == DS_FRAME_STATE) rx->link_seen = true;
     if (input->kind == DS_FRAME_GIT_PUSH) {
         /* Complete replaceable snapshot: never consume a DS FIFO slot. */
         portENTER_CRITICAL(&rx_lock);
@@ -79,15 +92,43 @@ static void rx_task(void *arg)
     receiver_t rx = {.queue = arg};
     uint8_t data[USB_READ_CHUNK];
     unsigned burst_bytes = 0;
+#ifdef CONFIG_BUDDY_BRIDGE_BLE
+    _Static_assert(USB_READ_CHUNK >= BRIDGE_BLE_CHUNK_MAX, "BLE RX chunk too large");
+    uint32_t parser_epoch = 0;
+#endif
 #ifdef BRIDGE_LOG_STATS
     int64_t last_report_us = 0;
     bridge_rx_stats_t reported = {0};
 #endif
     bridge_parser_init(&parser);
     for (;;) {
+        uint32_t epoch = 0;
+#ifdef CONFIG_BUDDY_BRIDGE_BLE
+        bridge_ble_service();
+        epoch = bridge_ble_epoch();
+        int len;
+        if (epoch & 1u) {
+            /* Do not let USB bytes accumulate while authenticated BLE owns RX. */
+            if (usb_ready) (void)usb_serial_jtag_read_bytes(data, sizeof(data), 0);
+            len = (int)bridge_ble_read(&epoch, data, pdMS_TO_TICKS(20));
+        } else if (usb_ready) {
+            len = usb_serial_jtag_read_bytes(data, sizeof(data), pdMS_TO_TICKS(10));
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            len = 0;
+        }
+        if (epoch != bridge_ble_epoch()) len = 0;
+        if (epoch != parser_epoch) {
+            parser.used = 0;
+            parser.discarding = false;
+            parser_epoch = epoch;
+        }
+#else
         const int len = usb_serial_jtag_read_bytes(data, sizeof(data), pdMS_TO_TICKS(100));
+#endif
         const int64_t read_us = esp_timer_get_time();
         if (len > 0) {
+            rx.link_seen = false;
             bridge_parser_feed(&parser, data, (size_t)len, read_us, enqueue, &rx);
             const bridge_rx_stats_t snapshot = {
                 .accepted = parser.stats.accepted,
@@ -97,6 +138,10 @@ static void rx_task(void *arg)
             };
             portENTER_CRITICAL(&rx_lock);
             stats = snapshot;
+            if (rx.link_seen) {
+                last_link_us = read_us;
+                last_link_epoch = epoch;
+            }
             portEXIT_CRITICAL(&rx_lock);
             burst_bytes += (unsigned)len;
         } else burst_bytes = 0;
@@ -145,11 +190,16 @@ esp_err_t bridge_rx_start(void)
     QueueHandle_t queue = xQueueCreate(RX_QUEUE_DEPTH, sizeof(ds_input_t));
     if (!queue) return ESP_ERR_NO_MEM;
     usb_serial_jtag_driver_config_t config = {.rx_buffer_size = USB_RX_RING_SIZE, .tx_buffer_size = 256};
-    esp_err_t err = usb_serial_jtag_driver_install(&config);
+    const esp_err_t err = usb_serial_jtag_driver_install(&config);
+#ifdef CONFIG_BUDDY_BRIDGE_BLE
+    usb_ready = err == ESP_OK;
+    if (!usb_ready) ESP_LOGW("bridge_rx", "USB RX unavailable: %s", esp_err_to_name(err));
+#else
     if (err != ESP_OK) {
         vQueueDelete(queue);
         return err;
     }
+#endif
 #ifdef BRIDGE_LOG_STATS
     view_queue = xQueueCreate(8, sizeof(bridge_view_trace_t));
 #endif
@@ -159,7 +209,7 @@ esp_err_t bridge_rx_start(void)
         if (view_queue) vQueueDelete(view_queue);
         view_queue = NULL;
 #endif
-        usb_serial_jtag_driver_uninstall();
+        if (err == ESP_OK) usb_serial_jtag_driver_uninstall();
         vQueueDelete(queue);
         return ESP_ERR_NO_MEM;
     }
@@ -190,6 +240,36 @@ void bridge_rx_get_stats(bridge_rx_stats_t *out)
     portENTER_CRITICAL(&rx_lock);
     *out = stats;
     portEXIT_CRITICAL(&rx_lock);
+}
+
+buddy_connection_status_t buddy_connection_status(int64_t now_us)
+{
+    buddy_connection_status_t status = {0};
+    portENTER_CRITICAL(&rx_lock);
+#ifdef CONFIG_BUDDY_BRIDGE_BLE
+    const uint32_t epoch = bridge_ble_epoch();
+#else
+    const uint32_t epoch = 0;
+#endif
+    const bool online = last_link_epoch == epoch && last_link_us >= 0 &&
+                        now_us >= last_link_us && now_us - last_link_us < DSH_LINK_TTL_US;
+    portEXIT_CRITICAL(&rx_lock);
+#ifdef CONFIG_BUDDY_BRIDGE_BLE
+    bridge_ble_status(now_us, &status);
+    if (epoch != bridge_ble_epoch()) return status;
+#endif
+    if (online) status.transport = (epoch & 1u) ? BUDDY_TRANSPORT_BLE : BUDDY_TRANSPORT_USB;
+    return status;
+}
+
+bool buddy_connection_request(buddy_connection_action_t action)
+{
+#ifdef CONFIG_BUDDY_BRIDGE_BLE
+    return bridge_ble_request(action);
+#else
+    (void)action;
+    return false;
+#endif
 }
 
 void bridge_rx_trace_view(const bridge_view_trace_t *trace)

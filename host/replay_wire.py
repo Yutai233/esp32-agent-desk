@@ -1,4 +1,4 @@
-"""Run the optional, fictional COM boundary/restart checks for a flashed M2 board."""
+"""Run fictional JSONL boundary/restart checks for a flashed ESP32 Agent Desk."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import sys
 import time
 
 from .model import Snapshot
-from .transport import MAX_FRAME, add_output_options, encode_frame, make_sink, ping_frame, state_frame
+from .transport import MAX_FRAME, add_output_options, encode_frame, make_sink, ping_frame, state_frame, wait_for_link
 
 
 def wire_steps(origin, ended_at):
@@ -40,17 +40,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     sink = make_sink(args, parser)
     try:
-        deadline = time.monotonic() + 8
-        while not sink.ensure():
-            if time.monotonic() >= deadline:
-                print("Could not open the selected serial port.", file=sys.stderr)
-                return 1
-            time.sleep(0.1)
+        if not wait_for_link(sink, timeout=25 if args.ble else 8):
+            print("Could not open the selected output.", file=sys.stderr)
+            return 1
         origin = secrets.randbelow(0x7FFFFFFD) + 1
         for label, data, hold_seconds in wire_steps(origin, int(time.time())):
             # Intentionally sends fragmented and invalid bytes, unlike normal FrameSink.send().
             if sink.link is not None and not sink.link.send(data):
-                print("Serial write failed; restart the wire check from the beginning.", file=sys.stderr)
+                print("Write failed; restart the wire check from the beginning.", file=sys.stderr)
                 return 1
             if args.diagnostics:
                 print(f"{time.time():.3f} bytes={len(data)} {label}", flush=True)

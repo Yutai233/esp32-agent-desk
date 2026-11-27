@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "bridge_connection.h"
 #include "device.h"
 #include "sdkconfig.h"
 
@@ -7,7 +8,7 @@
 #include <string.h>
 
 #define SIDE 480
-#define TITLE "Agent Buddy - LVGL Preview"
+#define TITLE "ESP32 Agent Desk - LVGL Preview"
 
 static lv_obj_t *shade;
 static unsigned light = 100;
@@ -15,7 +16,19 @@ static bool panel_on = true;
 static buddy_prefs_t prefs;
 static unsigned prefs_saves;
 
-/* Desktop-only sample; do not access a PMIC or write NVS. */
+/* Desktop-only sample; do not access a PMIC, radio, or NVS. */
+buddy_connection_status_t buddy_connection_status(int64_t now_us)
+{
+    (void)now_us;
+    return (buddy_connection_status_t){0};
+}
+
+bool buddy_connection_request(buddy_connection_action_t action)
+{
+    (void)action;
+    return false;
+}
+
 buddy_power_t buddy_device_power(void) { return buddy_power_decode(0x28, 0x20, 78); }
 buddy_prefs_t buddy_device_prefs(void) { return prefs; }
 void buddy_device_save(buddy_prefs_t value)

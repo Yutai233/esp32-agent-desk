@@ -1,1 +1,1 @@
-{"meta":{"title":"Agent Buddy bridge","description":"Start or stop the local screen bridge from Settings. Relays coarse DSH activity and supervises the serial bridge process. No prompts, tool arguments, answers, or paths are sent."}}
+{"meta":{"title":"Agent-Desk","description":"Send DSH activity summaries to an ESP32 display over USB or Windows Bluetooth (BLE). Open Settings → Agent-Desk to choose a connection and start or stop the bridge. No prompts, tool arguments, answers, or file paths are sent."}}

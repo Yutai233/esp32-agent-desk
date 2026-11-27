@@ -15,11 +15,13 @@ set(BUDDY_UI_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/widgets/detail_metrics.c"
     "${CMAKE_CURRENT_LIST_DIR}/whale/whale_assets.c"
     "${CMAKE_CURRENT_LIST_DIR}/whale/whale_player.c"
+    "${CMAKE_CURRENT_LIST_DIR}/whale/whale_bubble_texts.c"
     "${CMAKE_CURRENT_LIST_DIR}/whale/whale_widget.c"
     "${CMAKE_CURRENT_LIST_DIR}/pages/home.c"
     "${CMAKE_CURRENT_LIST_DIR}/pages/detail.c"
     "${CMAKE_CURRENT_LIST_DIR}/pages/devices.c"
     "${CMAKE_CURRENT_LIST_DIR}/pages/settings.c"
+    "${CMAKE_CURRENT_LIST_DIR}/pages/connection.c"
     "${CMAKE_CURRENT_LIST_DIR}/pages/power.c"
     "${CMAKE_CURRENT_LIST_DIR}/pages/standby.c"
 )

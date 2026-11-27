@@ -7,5 +7,9 @@ idf_component_register(
          "${BUDDY_BRIDGE_PROTOCOL_SOURCE}" bridge/bridge_rx.c
     INCLUDE_DIRS .
     PRIV_INCLUDE_DIRS ${BUDDY_MODULE_INCLUDE_DIRS}
-    PRIV_REQUIRES esp_timer esp_lcd spi_flash esp_driver_i2c nvs_flash esp_driver_usb_serial_jtag
+    PRIV_REQUIRES esp_timer esp_lcd spi_flash esp_driver_i2c nvs_flash esp_driver_usb_serial_jtag bt esp_hw_support
 )
+
+if(CONFIG_BUDDY_BRIDGE_BLE)
+    target_sources(${COMPONENT_LIB} PRIVATE bridge/bridge_ble.c)
+endif()

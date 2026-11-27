@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "connection.h"
 #include "power.h"
 #include "sdkconfig.h"
 #include "widgets/header.h"
@@ -10,9 +11,9 @@
 
 typedef enum { PREF_ACTIVE, PREF_STANDBY, PREF_IDLE, PREF_OFF, PREF_COUNT } prefs_item_t;
 typedef enum { SLIDER_TAP, SLIDER_HORIZONTAL, SLIDER_VERTICAL } slider_gesture_t;
-typedef enum { TAB_DISPLAY, TAB_DEVICE, TAB_CARDS, TAB_POWER, TAB_COUNT } settings_tab_t;
+typedef enum { TAB_DISPLAY, TAB_CONNECTION, TAB_CARDS, TAB_POWER, TAB_COUNT } settings_tab_t;
 
-static const char *const tab_names[TAB_COUNT] = {"显示", "设备", "卡片", "电量"};
+static const char *const tab_names[TAB_COUNT] = {"显示", "连接", "卡片", "电量"};
 static const struct { const char *name, *description; } card_info[BUDDY_CARD_COUNT] = {
     [BUDDY_CARD_PC] = {"电脑状态", "GPU / CPU"},
     [BUDDY_CARD_HEADSET] = {"蓝牙耳机", "电量 / 音量"},
@@ -23,7 +24,7 @@ static const struct { const char *name, *description; } card_info[BUDDY_CARD_COU
 
 enum {
     ROW_H = 37, SETTINGS_BODY_Y = 82, SETTINGS_BODY_W = 224, SETTINGS_BODY_H = 150,
-    DISPLAY_BODY_H = 240 - SETTINGS_BODY_Y - UI_SCROLL_HINT_H,
+    SCROLL_BODY_H = 240 - SETTINGS_BODY_Y - UI_SCROLL_HINT_H,
     TAB_W = 66, TAB_H = 28, TAB_STEP = TAB_W + 4, TAB_LABEL_H = 16,
     ROTATE_Y = PREF_COUNT * ROW_H, ANGLES_Y = ROTATE_Y + ROW_H, RESET_Y = ANGLES_Y + 34,
 };
@@ -56,7 +57,7 @@ static struct {
     ui_light_preview_cb_t on_light_preview;
     buddy_prefs_t prefs;
     ui_battery_badge_t badge;
-    ui_scroll_hint_t display_hint;
+    ui_scroll_hint_t scroll_hint;
     lv_obj_t *tabs[TAB_COUNT], *views[TAB_COUNT], *sliders[PREF_COUNT], *values[PREF_COUNT];
     settings_tab_t tab;
     lv_obj_t *choices[BUDDY_CARD_COUNT], *choice_badges[BUDDY_CARD_COUNT];
@@ -71,6 +72,7 @@ static struct {
 
 static void select_tab(settings_tab_t tab)
 {
+    if (settings.tab == TAB_CONNECTION && tab != TAB_CONNECTION) ui_connection_hide();
     settings.tab = tab;
     for (unsigned i = 0; i < TAB_COUNT; ++i) {
         ui_visible(settings.views[i], i == tab);
@@ -86,10 +88,20 @@ static void settings_select(lv_event_t *event)
     lv_obj_scroll_to_view(settings.tabs[tab], LV_ANIM_ON);
 }
 
+static void show_tab(settings_tab_t tab)
+{
+    select_tab(tab);
+    lv_obj_scroll_to_view(settings.tabs[tab], LV_ANIM_OFF);
+}
+
 void ui_settings_show_power(void)
 {
-    select_tab(TAB_POWER);
-    lv_obj_scroll_to_view(settings.tabs[TAB_POWER], LV_ANIM_OFF);
+    show_tab(TAB_POWER);
+}
+
+void ui_settings_show_connection(void)
+{
+    show_tab(TAB_CONNECTION);
 }
 
 static uint16_t prefs_value(prefs_item_t item)
@@ -364,15 +376,27 @@ static void settings_slider_row(lv_obj_t *parent, prefs_item_t item)
     sync_slider(item);
 }
 
-static void create_device_info(lv_obj_t *view, bool demo)
+void ui_settings_leave(void)
 {
-    const char *const names[] = {"屏幕", "分辨率", "桥接"};
-    const char *const values[] = {"2.16 AMOLED", "480 x 480", demo ? "USB / 演示" : "USB / DSH"};
-    for (unsigned i = 0; i < sizeof(names) / sizeof(*names); ++i) {
-        lv_obj_t *row = ui_rect(view, 0, (int)i * 33, 222, 32, Color_CARD);
-        ui_label(row, 8, 8, 104, 16, LV_TEXT_ALIGN_LEFT, Color_MUTED, names[i]);
-        ui_label(row, 112, 10, 102, 12, LV_TEXT_ALIGN_RIGHT, Color_ACCENT, values[i]);
-    }
+    ui_connection_hide();
+}
+
+static bool scrollable_tab(settings_tab_t tab)
+{
+    return tab == TAB_DISPLAY || tab == TAB_CONNECTION;
+}
+
+static void setup_scroll(lv_obj_t *view)
+{
+    lv_obj_set_scrollable(view, true);
+    lv_obj_set_clickable(view, true); /* Also accept swipes starting between controls. */
+    lv_obj_set_scroll_dir(view, LV_DIR_VER);
+    lv_obj_set_scroll_elastic(view, false);
+    lv_obj_set_scrollbar_mode(view, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_width(view, UI_PX(1), LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_right(view, UI_PX(1), LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_color(view, ui_color(Color_MUTED), LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(view, LV_OPA_50, LV_PART_SCROLLBAR);
 }
 
 void ui_settings_create(lv_obj_t *page, ui_prefs_changed_cb_t on_change,
@@ -396,30 +420,23 @@ void ui_settings_create(lv_obj_t *page, ui_prefs_changed_cb_t on_change,
                  LV_TEXT_ALIGN_CENTER, Color_INK, tab_names[i]);
         lv_obj_set_clickable(settings.tabs[i], true);
         lv_obj_add_event_cb(settings.tabs[i], settings_select, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)i);
-        const int height = i == TAB_DISPLAY ? DISPLAY_BODY_H : SETTINGS_BODY_H;
-        settings.views[i] = ui_rect(page, 8, SETTINGS_BODY_Y, SETTINGS_BODY_W, height, Color_BG);
+        const bool scrollable = scrollable_tab((settings_tab_t)i);
+        settings.views[i] = ui_rect(page, 8, SETTINGS_BODY_Y, SETTINGS_BODY_W,
+                                   scrollable ? SCROLL_BODY_H : SETTINGS_BODY_H, Color_BG);
+        if (scrollable) setup_scroll(settings.views[i]);
     }
     select_tab(TAB_DISPLAY);
     lv_obj_t *display = settings.views[TAB_DISPLAY];
-    lv_obj_set_scrollable(display, true);
-    lv_obj_set_clickable(display, true); /* Also accept swipes starting between controls. */
-    lv_obj_set_scroll_dir(display, LV_DIR_VER);
-    lv_obj_set_scroll_elastic(display, false);
-    lv_obj_set_scrollbar_mode(display, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_style_width(display, UI_PX(1), LV_PART_SCROLLBAR);
-    lv_obj_set_style_pad_right(display, UI_PX(1), LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_color(display, ui_color(Color_MUTED), LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_opa(display, LV_OPA_50, LV_PART_SCROLLBAR);
     for (prefs_item_t item = PREF_ACTIVE; item < PREF_COUNT; ++item) settings_slider_row(display, item);
     settings_rotation_rows(display);
     lv_obj_t *reset = ui_panel(display, 0, RESET_Y, 222, 28);
     ui_label(reset, 8, 6, 206, 16, LV_TEXT_ALIGN_CENTER, Color_ACCENT, "恢复默认");
     lv_obj_set_clickable(reset, true);
     lv_obj_add_event_cb(reset, settings_reset, LV_EVENT_SHORT_CLICKED, NULL);
-    create_device_info(settings.views[TAB_DEVICE], demo);
+    ui_connection_create(settings.views[TAB_CONNECTION], demo);
     create_cards_view(settings.views[TAB_CARDS]);
     ui_power_create(settings.views[TAB_POWER]);
-    ui_scroll_hint_create(&settings.display_hint, page, SETTINGS_BODY_Y + DISPLAY_BODY_H);
+    ui_scroll_hint_create(&settings.scroll_hint, page, SETTINGS_BODY_Y + SCROLL_BODY_H);
 }
 
 void ui_settings_update(buddy_prefs_t prefs, buddy_power_t power, unsigned active_degrees, int64_t now_us)
@@ -434,7 +451,9 @@ void ui_settings_update(buddy_prefs_t prefs, buddy_power_t power, unsigned activ
     if (cards_changed) sync_cards();
     ui_battery_badge_update(&settings.badge, power);
     if (settings.tab == TAB_POWER) ui_power_update(power);
-    ui_scroll_hint_update(&settings.display_hint, settings.tab == TAB_DISPLAY ? settings.views[TAB_DISPLAY] : NULL, now_us);
+    else if (settings.tab == TAB_CONNECTION) ui_connection_update(now_us);
+    ui_scroll_hint_update(&settings.scroll_hint,
+                          scrollable_tab(settings.tab) ? settings.views[settings.tab] : NULL, now_us);
     for (prefs_item_t item = PREF_ACTIVE; item < PREF_COUNT; ++item) {
         if (!lv_slider_is_dragged(settings.sliders[item])) sync_slider(item);
     }

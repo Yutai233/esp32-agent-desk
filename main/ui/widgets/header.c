@@ -42,7 +42,7 @@ static lv_obj_t *make_header(lv_obj_t *page)
 static ui_battery_badge_t make_badge(lv_obj_t *header)
 {
     ui_battery_badge_t badge = ui_battery_badge_create(header);
-    ui_nav_settings_power(badge.hitbox, 1);
+    ui_nav_settings(badge.hitbox, UI_SETTINGS_SHORTCUT_POWER, 1);
     return badge;
 }
 

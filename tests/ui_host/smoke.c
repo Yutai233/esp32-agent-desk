@@ -6,8 +6,10 @@
 #include "ui.h"
 #include "ui_nav.h"
 #include "device.h"
+#include "bridge_connection.h"
 #include "bridge_protocol.h"
 #include "pages/home.h"
+#include "whale/whale_bubble_texts.h"
 #include "widgets/header.h"
 
 #define SIDE 480
@@ -30,6 +32,22 @@ static unsigned rotations;
 static bridge_parser_t replay_parser;
 static ds_input_t replay_fifo[16];
 static size_t replay_read, replay_write;
+static buddy_connection_status_t connection_status;
+static unsigned connection_actions[3];
+
+buddy_connection_status_t buddy_connection_status(int64_t now_us)
+{
+    (void)now_us;
+    return connection_status;
+}
+
+bool buddy_connection_request(buddy_connection_action_t action)
+{
+    assert(connection_status.ble_available && !connection_status.pending);
+    ++connection_actions[action];
+    connection_status.pending = true;
+    return true;
+}
 
 static void parsed(void *unused, const ds_input_t *input)
 {
@@ -171,10 +189,20 @@ static bool contains_text(lv_obj_t *obj, const char *text)
     return false;
 }
 
+static void dump_labels(lv_obj_t *obj, int depth)
+{
+    if (!lv_obj_is_visible(obj)) return;
+    if (lv_obj_check_type(obj, &lv_label_class)) {
+        fprintf(stderr, "[%*s] label '%s'\n", depth, "", lv_label_get_text(obj));
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) dump_labels(lv_obj_get_child(obj, i), depth + 1);
+}
+
 static void expect_text(const char *text)
 {
     if (!contains_text(lv_screen_active(), text)) {
         fprintf(stderr, "Missing text at %u ms: %s\n", (unsigned)now_ms, text);
+        dump_labels(lv_screen_active(), 0);
         assert(false);
     }
 }
@@ -641,14 +669,14 @@ static int git_arrow_pixels(void)
 
 static void git_case(bool snapshots)
 {
-    static const char pending[] = "{\"t\":\"git.push\",\"state\":\"ok\",\"ahead\":3,\"repo\":\"agent-buddy\",\"branch\":\"main\"}\n";
-    static const char more[] = "{\"t\":\"git.push\",\"state\":\"ok\",\"ahead\":4,\"repo\":\"agent-buddy\",\"branch\":\"main\"}\n";
-    static const char zero[] = "{\"t\":\"git.push\",\"state\":\"ok\",\"ahead\":0,\"repo\":\"agent-buddy\",\"branch\":\"main\"}\n";
+    static const char pending[] = "{\"t\":\"git.push\",\"state\":\"ok\",\"ahead\":3,\"repo\":\"esp32-agent-desk\",\"branch\":\"main\"}\n";
+    static const char more[] = "{\"t\":\"git.push\",\"state\":\"ok\",\"ahead\":4,\"repo\":\"esp32-agent-desk\",\"branch\":\"main\"}\n";
+    static const char zero[] = "{\"t\":\"git.push\",\"state\":\"ok\",\"ahead\":0,\"repo\":\"esp32-agent-desk\",\"branch\":\"main\"}\n";
     assert(pixel(126, 174) == Color_BG && !git_arrow_pixels());
     feed_wire(pending);
     advance(850);
     expect_text("待推送");
-    expect_text("agent-buddy");
+    expect_text("esp32-agent-desk");
     expect_text("main · 3个");
     assert(git_arrow_pixels() > 0);
     snapshot(snapshots, "git-home-motion.ppm");
@@ -911,6 +939,83 @@ static void replay_case(bool toast_snapshot)
     puts("PASS: JSONL -> FIFO (8/tick) -> LVGL status and whale clips, timeouts, restart, gestures");
 }
 
+/* 气泡文案现在显示的是哪一条；不在表内时返回 NULL。 */
+static const char *visible_bubble_text(void)
+{
+    for (unsigned i = 0; i < WHALE_BUBBLE_LINE_COUNT; ++i) {
+        if (contains_text(lv_screen_active(), whale_bubble_lines[i].text)) return whale_bubble_lines[i].text;
+    }
+    return NULL;
+}
+
+static unsigned count_color(uint16_t color, int x0, int y0, int x1, int y1)
+{
+    unsigned count = 0;
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0; x < x1; ++x) count += framebuffer[y][x] == color;
+    }
+    return count;
+}
+
+/* 下拉提示条的顶边（面板落在 y=36 逻辑 = 72 物理，描边宽 2 物理像素）。 */
+static bool bubble_edge_is(uint32_t rgb565)
+{
+    return count_color((uint16_t)rgb565, 32, 72, 224, 74) > 100;
+}
+
+static void bubble_case(void)
+{
+    power = buddy_power_decode(0x28, 0x20, 78);
+    ds("idle", 19, 7); /* 记下完成计数基线：之后 dn 8 才算一轮结束。 */
+    advance(100);
+    expect_text("空闲");
+    assert(!visible_bubble_text());
+
+    /* 1) 点鲸娘：弹出表内一条文案，描边用强调紫，落位后顶边整条可见。 */
+    tap(40, 100);
+    advance(300);
+    const char *first = visible_bubble_text();
+    assert(first);
+    assert(bubble_edge_is(Color_ACCENT));
+    assert(pixel(10, 66) == Color_DS_TOAST_BG); /* 面板已完全落到位。 */
+
+    /* 2) 气泡显示中再点：换一条（抽取排除上一条），计时重新开始。 */
+    tap(40, 100);
+    advance(300);
+    const char *second = visible_bubble_text();
+    assert(second && strcmp(second, first) != 0);
+    assert(bubble_edge_is(Color_ACCENT));
+
+    /* 3) 3 秒后自己收起，不残留描边。 */
+    advance(2400);
+    assert(visible_bubble_text());
+    advance(700);
+    assert(!visible_bubble_text());
+    assert(!bubble_edge_is(Color_ACCENT));
+
+    /* 4) 本轮结束抢占气泡：通知文本与描边立刻替换，气泡不再恢复。 */
+    tap(40, 100);
+    advance(300);
+    assert(visible_bubble_text());
+    feed_wire("{\"t\":\"ping\"}\n");
+    ds("working", 19, 8);
+    advance(300); /* 滑入 200 ms 落下后再断言，避免文本还在裁剪区外。 */
+    expect_text("本轮结束");
+    assert(!visible_bubble_text());
+    assert(bubble_edge_is(Color_DS_DONE));
+
+    /* 5) 通知期间点鲸娘：只放动画，气泡被丢弃，不排队。 */
+    tap(40, 100);
+    advance(200);
+    expect_text("本轮结束");
+    assert(!visible_bubble_text());
+    advance(3000);
+    assert(!contains_text(lv_screen_active(), "本轮结束"));
+    assert(!visible_bubble_text()); /* 通知过期后也不会补弹。 */
+    assert(!bubble_edge_is(Color_ACCENT));
+    puts("PASS: whale tap bubble (weighted text, accent edge, 3 s TTL) yields to DS completion notice");
+}
+
 /* Capture a natural minute change through the same clock path as the firmware. */
 static void flip_case(bool snapshots)
 {
@@ -1131,6 +1236,154 @@ static void cards_case(bool snapshots)
     puts("PASS: scrollable card settings, slot swaps, immediate home updates and cached/zero metrics");
 }
 
+static void expect_home_transport(buddy_transport_t transport)
+{
+    const bool usb = transport == BUDDY_TRANSPORT_USB;
+    const bool ble = transport == BUDDY_TRANSPORT_BLE;
+    const bool offline = !usb && !ble;
+    expect_text(usb ? "串口连接" : ble ? "蓝牙连接" : "连接设置");
+    if (!usb) assert(!contains_text(lv_screen_active(), "串口连接"));
+    if (!ble) assert(!contains_text(lv_screen_active(), "蓝牙连接"));
+    if (!offline) assert(!contains_text(lv_screen_active(), "连接设置"));
+    /* The two cards share the right and bottom edge coordinates (relative to each top). */
+    assert(pixel(115, 160) == Color_EDGE && pixel(115, 200) == Color_EDGE);
+    assert(pixel(118, 160) == Color_BG && pixel(118, 200) == Color_BG);
+    assert(pixel(104, 179) == Color_EDGE && pixel(104, 219) == Color_EDGE);
+    assert(pixel(104, 182) == Color_BG && pixel(104, 222) == Color_BG);
+    if (!offline) {
+        const uint16_t blue = 0x03BF;
+        assert(pixel(21, 197) == (ble ? blue : Color_CARD)); /* Rounded blue backing */
+        assert(pixel(20, 199) == (usb ? Color_ACCENT : blue)); /* USB arrow */
+        assert(pixel(18, 201) == (ble ? 0xFFFF : Color_CARD)); /* White Bluetooth rune */
+    }
+    assert((count_color(Color_ACCENT, 194, 390, 218, 426) > 0) == offline); /* Settings chevron */
+    const int label_x = offline ? 16 : 30;
+    for (int glyph = 0; glyph < 4; ++glyph) {
+        const int x = (label_x + 16 * glyph) * 2;
+        assert(count_color(Color_ACCENT, x, 390, x + 32, 422) > 0);
+    }
+}
+
+static void connection_case(bool snapshots)
+{
+    page_is(UI_PAGE_HOME);
+    snapshot(snapshots, "home-link-offline.ppm");
+    expect_home_transport(BUDDY_TRANSPORT_OFFLINE);
+    connection_status.transport = BUDDY_TRANSPORT_USB;
+    feed_wire("{\"t\":\"ds\",\"state\":\"idle\"}\n");
+    advance(100);
+    snapshot(snapshots, "home-link-usb.ppm");
+    expect_home_transport(BUDDY_TRANSPORT_USB);
+    tap(92, 203);
+    page_is(UI_PAGE_HOME);
+    connection_status.transport = BUDDY_TRANSPORT_BLE;
+    advance(100);
+    snapshot(snapshots, "home-link-ble.ppm");
+    expect_home_transport(BUDDY_TRANSPORT_BLE);
+    tap(92, 203);
+    page_is(UI_PAGE_HOME);
+    connection_status.transport = BUDDY_TRANSPORT_OFFLINE;
+    advance(100);
+    expect_home_transport(BUDDY_TRANSPORT_OFFLINE);
+    tap(103, 203);
+    page_is(UI_PAGE_SETTINGS);
+    expect_text("连接");
+    expect_text("数据通道");
+    expect_text("未连接");
+    assert(!contains_text(lv_screen_active(), "分辨率"));
+    expect_text("BLE 未启用");
+    assert(!scroll_arrow_row());
+    tap(55, 211);
+    tap(174, 211);
+    assert(!connection_actions[BUDDY_CONNECTION_PAIR] && !connection_actions[BUDDY_CONNECTION_CLEAR_BONDS]);
+
+    connection_status = (buddy_connection_status_t){.transport = BUDDY_TRANSPORT_USB, .ble_available = true,
+                                                    .device_name = "Agent Desk ABCD"};
+    advance(100);
+    expect_text("USB");
+    expect_text("Agent Desk ABCD");
+    const unsigned arrow = scroll_arrow_row();
+    advance(200);
+    assert(arrow && scroll_arrow_row() && arrow != scroll_arrow_row());
+    devices_scroll(219, 119);
+    expect_text("配对清单");
+    expect_text("配对记录不可用");
+    assert(!scroll_arrow_row());
+
+    connection_status.bonds_ready = true;
+    connection_status.bond_count = 3;
+    strcpy(connection_status.bond_addresses[0], "10:11:12:13:14:15");
+    strcpy(connection_status.bond_addresses[1], "20:21:22:23:24:25");
+    strcpy(connection_status.bond_addresses[2], "30:31:32:33:34:35");
+    advance(100);
+    assert(scroll_arrow_row());
+    devices_scroll(219, 100);
+    expect_text("3 / 3");
+    expect_text("10:11:12:13:14:15");
+    expect_text("20:21:22:23:24:25");
+    expect_text("30:31:32:33:34:35");
+    assert(!scroll_arrow_row());
+    snapshot(snapshots, "connection-bonds.ppm");
+
+    connection_status.bond_count = 1;
+    advance(100);
+    expect_text("1 / 3");
+    expect_text("10:11:12:13:14:15");
+    assert(!contains_text(lv_screen_active(), "20:21:22:23:24:25") && !scroll_arrow_row());
+    devices_scroll(91, 218);
+    assert(scroll_arrow_row());
+    connection_status.transport = BUDDY_TRANSPORT_BLE;
+    advance(100);
+    expect_text("BLE");
+    tap(55, 211);
+    expect_text("正在处理");
+    assert(connection_actions[BUDDY_CONNECTION_PAIR] == 1);
+    tap(55, 211);
+    assert(connection_actions[BUDDY_CONNECTION_PAIR] == 1);
+    connection_status.pending = false;
+    connection_status.pairing_seconds = 60;
+    connection_status.pairing_pin = 427105;
+    advance(100);
+    expect_text("427105");
+    expect_text("60 秒");
+    tap(174, 211);
+    assert(!connection_actions[BUDDY_CONNECTION_CLEAR_BONDS]);
+    tap(55, 211);
+    assert(connection_actions[BUDDY_CONNECTION_CANCEL_PAIR] == 1);
+    connection_status.pending = false;
+    connection_status.pairing_seconds = connection_status.pairing_pin = 0;
+    advance(100);
+    assert(!contains_text(lv_screen_active(), "427105"));
+    tap(174, 211);
+    expect_text("确认清除");
+    assert(!connection_actions[BUDDY_CONNECTION_CLEAR_BONDS]);
+    tap(55, 211);
+    assert(!contains_text(lv_screen_active(), "确认清除"));
+
+    tap(174, 211);
+    tap(21, 18);
+    page_is(UI_PAGE_HOME);
+    tap(21, 18);
+    page_is(UI_PAGE_SETTINGS);
+    assert(!contains_text(lv_screen_active(), "确认清除"));
+    tap(174, 211);
+    expect_text("清除所有配对？");
+    tap(174, 211);
+    assert(connection_actions[BUDDY_CONNECTION_CLEAR_BONDS] == 1);
+    connection_status.pending = false;
+    connection_status.transport = BUDDY_TRANSPORT_OFFLINE;
+    connection_status.result = BUDDY_CONNECTION_RESULT_OK;
+    connection_status.bond_count = 0;
+    advance(100);
+    expect_text("未连接");
+    expect_text("可配对新电脑");
+    devices_scroll(219, 119);
+    expect_text("0 / 3");
+    expect_text("暂无配对");
+    assert(!contains_text(lv_screen_active(), "10:11:12:13:14:15") && !scroll_arrow_row());
+    puts("PASS: connection status, animated scroll hint, saved bonds, PIN, cancel and confirmed deletion");
+}
+
 int main(int argc, char **argv)
 {
     const bool snapshots = argc == 2 && strcmp(argv[1], "--snapshots") == 0;
@@ -1153,8 +1406,12 @@ int main(int argc, char **argv)
     const bool devices_test = devices_snapshots || (argc == 2 && strcmp(argv[1], "--devices-test") == 0);
     const bool cards_snapshots = argc == 2 && strcmp(argv[1], "--cards-snapshots") == 0;
     const bool cards_test = cards_snapshots || (argc == 2 && strcmp(argv[1], "--cards-test") == 0);
+    const bool connection_snapshots = argc == 2 && strcmp(argv[1], "--connection-snapshots") == 0;
+    const bool connection_test = connection_snapshots || (argc == 2 && strcmp(argv[1], "--connection-test") == 0);
+    const bool bubble_test = argc == 2 && strcmp(argv[1], "--bubble-test") == 0;
     live_replay = cache_test || bridge_wake_test || usage_test || toast_snapshot || pc_test || headset_test || git_test ||
-                  devices_test || cards_test || (argc == 2 && strcmp(argv[1], "--usb-replay") == 0);
+                  devices_test || cards_test || connection_test || bubble_test ||
+                  (argc == 2 && strcmp(argv[1], "--usb-replay") == 0);
     if (cache_test) {
         dsh_model_t model;
         dsh_model_init(&model);
@@ -1178,6 +1435,10 @@ int main(int argc, char **argv)
     if (offline_snapshot) power = buddy_power_decode(0x28, 0x20, 78);
     buddy_ui_start(&board, live_replay || offline_snapshot ? replay_poll : NULL);
     advance(100);
+    if (connection_test) {
+        connection_case(connection_snapshots);
+        return 0;
+    }
     if (cache_test) {
         test_offline_cache();
         return 0;
@@ -1207,6 +1468,10 @@ int main(int argc, char **argv)
     }
     if (cards_test) {
         cards_case(cards_snapshots);
+        return 0;
+    }
+    if (bubble_test) {
+        bubble_case();
         return 0;
     }
     if (pc_test) {
@@ -1447,9 +1712,10 @@ int main(int argc, char **argv)
     assert(saved.idle_seconds == 5 && saved.off_seconds == 10);
     tap(111, 57);
     assert(!scroll_arrow_row());
-    expect_text("2.16 AMOLED");
-    expect_text("480 x 480");
-    expect_text("USB / 演示");
+    expect_text("数据通道");
+    expect_text("演示模式");
+    expect_text("需在真机上操作");
+    assert(!contains_text(lv_screen_active(), "2.16 AMOLED"));
     tap(225, 57); /* The visible edge is enough to select Power. */
     advance(350);
     page_is(UI_PAGE_SETTINGS);
@@ -1497,7 +1763,8 @@ int main(int argc, char **argv)
     snapshot(snapshots, "power.ppm");
     tap(56, 57);
     page_is(UI_PAGE_SETTINGS);
-    expect_text("2.16 AMOLED");
+    expect_text("数据通道");
+    expect_text("演示模式");
     expect_nav_icon(false);
     assert(pixel(189, 18) == rgb(0x78DFA0)); /* Normal separator is filled */
     assert(pixel(193, 18) == rgb(0x16161C)); /* Charging lightning */

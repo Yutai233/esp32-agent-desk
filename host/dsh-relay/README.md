@@ -1,22 +1,29 @@
-# Agent Buddy bridge (DSH bundle)
+# Agent-Desk (DSH plugin)
 
 This Host bundle does two things:
 
-1. **Relay**: observes native DSH turn, tool, waiting and compaction events and sends a small allowlisted envelope to an Agent Buddy bridge on `127.0.0.1:8765`. If the bridge is unavailable, DSH continues normally.
-2. **Supervisor**: spawns and stops the Python bridge (`python -m host.bridge`) for you, with an **Agent Buddy** page in DSH Settings.
+1. **Relay**: observes native DSH turn, tool, waiting and compaction events and sends a small allowlisted envelope to the local bridge on `127.0.0.1:8765`. If the bridge is unavailable, DSH continues normally.
+2. **Supervisor**: spawns and stops the Python bridge (`python -m host.bridge`) for you, with an **Agent-Desk** page in DSH Settings.
 
 ## Settings page
 
-After a DSH restart (the client half is only picked up when the loader entry is reconstructed), open **Settings → Agent Buddy**:
+After a DSH restart (the client half is only picked up when the loader entry is reconstructed), open **Settings → Agent-Desk**:
 
 - **启用桥接** — start the bridge on save and on the next DSH launch; turn it off to stop the child.
-- **串口** — the COM port to forward to (`--no-serial` when empty). Use **检测串口** to list the ports the configured Python can see.
-- **诊断日志** — adds `--diagnostics`, so the bridge echoes every serial frame to the log panel.
+- **连接方式** — choose **仅本机接收**, **USB 串口** or **蓝牙 (BLE)**. USB and BLE are mutually exclusive. For USB use **检测串口** and select the port.
+- **诊断日志** — adds `--diagnostics`, so the bridge echoes frames to the log panel.
 - **Python 命令** — interpreter or full path used to spawn `host.bridge`.
 - **待推送卡 · Git 仓库** — optional absolute path to a local Git worktree root; leave blank to disable. If the bridge is enabled, saving a changed path restarts it. The card only compares against the locally known upstream, without fetching or pushing. The device needs firmware with support for the third home slot's Git card.
 - **保存并应用** / **重启桥接** — apply the draft, or restart the running child.
 
-The page also shows the phase (off/starting/running/stopping/error), PID, listen address, uptime and the last 80 log lines of the child process.
+The page shows the bridge process and BLE link separately. **已连接** means the board acknowledged an authenticated GATT write, not merely that the bridge process started.
+
+### First use on Windows 10 22H2 or Windows 11
+
+1. Power the board running BLE-enabled firmware. On the board, open **设置 → 连接 → 配对新电脑**. Within 60 seconds, choose the board in **Windows Settings → Bluetooth & devices → Add device → Bluetooth** and enter the six-digit code shown on the board. The plugin never asks for or stores it. See the [board pairing guide](<../README.md#72-找地址配对并回放>) for switching computers or clearing pairings.
+2. In the ESP32 Agent Desk project directory, install the optional dependency with the same Python interpreter selected in the panel: `python -m pip install -r host/requirements-ble.txt`. If you use a virtual environment, specify its Python executable instead of `python` in both places.
+3. Choose **蓝牙 (BLE)**, click **扫描设备**, and select `ESP32 Agent Desk XXXX` or enter its address manually. The scan uses the Python currently entered in the panel without saving it, only lists nearby ESP32 Agent Desk advertisers, and does not pair or connect. A board already connected may not advertise. Close any manually started bridge or bridge on another computer before handing the board over to this one.
+4. Turn on **启用桥接** and click **保存并应用**. Next launch reuses the saved selection on this Windows host. To switch back, choose **USB 串口**, select your COM port, and save.
 
 ## Configuration file
 
@@ -29,23 +36,25 @@ Settings live outside the Cordis profile patch in a plain JSON file so the bridg
 ```json
 {
   "enabled": true,
+  "transport": "usb",
   "comPort": "COM7",
+  "bleAddress": "",
   "python": "python",
-  "projectDir": "C:\\Projects\\esp32-agent-desk",
+  "projectDir": "E:\\ESP\\esp32_project\\ESP32_Agent_Desk",
   "diagnostics": false,
   "gitWatchDir": ""
 }
 ```
 
-`AGENT_BUDDY_BRIDGE_CONFIG` overrides the path, `AGENT_BUDDY_PROJECT_DIR` overrides the project directory used as the child working directory. The file is written atomically; a damaged file falls back to defaults.
+`AGENT_BUDDY_BRIDGE_CONFIG` overrides the path, `AGENT_BUDDY_PROJECT_DIR` overrides the default project directory. The file is written atomically; a damaged file falls back to defaults. When moving the project directory, update the saved `projectDir` (or the override if you use it) before restarting the bridge. If the plugin was installed from the old path, reinstall it from the new `host/dsh-relay` directory. Legacy configurations without `transport` continue to use USB when `comPort` is set, or local receive-only otherwise.
 
 ## Spawned command
 
-```
-python -m host.bridge --listen-port 8765 --stop-on-stdin-eof [--port COM7 | --no-serial] [--diagnostics] [--git-watch-dir <worktree>]
+```text
+python -m host.bridge --listen-port 8765 --stop-on-stdin-eof [--port COM7 | --ble AA:BB:CC:DD:EE:FF --report-ble-status | --no-serial] [--diagnostics] [--git-watch-dir <worktree>]
 ```
 
-The child gets a stdin pipe that DSH never writes to: when DSH exits the pipe closes, and `--stop-on-stdin-eof` makes the bridge shut down instead of lingering. The supervisor refuses to start when something already listens on `127.0.0.1:8765` (for example a manually started bridge) and says so on the settings page.
+The child receives a stdin pipe. Disabling the bridge or exiting DSH closes the pipe, so the child can release BLE before exiting. The supervisor refuses to replace anything already listening on `127.0.0.1:8765` (for example a manually started bridge) and says so on the settings page.
 
 ## Privacy
 

@@ -157,7 +157,6 @@ void ui_standby_create(lv_obj_t *page)
     ui_rect(page, 118, 105, 5, 5, Color_STANDBY_COLON);
     ui_rect(page, 118, 124, 5, 5, Color_STANDBY_COLON);
     ui_rect(page, 16, 184, 208, 1, Color_EDGE);
-    ui_label(page, 16, 194, 120, 12, LV_TEXT_ALIGN_LEFT, Color_MUTED, "今日完成");
     ui_label(page, 144, 193, 80, 16, LV_TEXT_ALIGN_RIGHT, Color_INK, UI_UNAVAILABLE);
     standby.clock_mode = ui_label(page, 8, 222, 224, 12, LV_TEXT_ALIGN_CENTER, Color_MUTED, "等待校时");
 }

@@ -29,7 +29,7 @@ if(MINGW)
                  APPEND PROPERTY COMPILE_OPTIONS -include malloc.h)
 endif()
 
-set(BUDDY_PROJECT_SOURCE "${CMAKE_CURRENT_LIST_DIR}/.." CACHE PATH "Agent Buddy firmware project directory")
+set(BUDDY_PROJECT_SOURCE "${CMAKE_CURRENT_LIST_DIR}/.." CACHE PATH "ESP32 Agent Desk firmware project directory")
 set(FW "${BUDDY_PROJECT_SOURCE}/main")
 # ESP board and device services are replaced by the SDL/simulated implementations.
 set(manifest "${FW}/sources.cmake")

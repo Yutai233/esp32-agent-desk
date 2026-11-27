@@ -1,4 +1,9 @@
+import io
+import os
+from pathlib import Path
+import threading
 import unittest
+from unittest.mock import Mock, patch
 
 from host.headset import HeadsetSource
 from host.transport import Publisher
@@ -102,3 +107,38 @@ class HeadsetTests(unittest.TestCase):
         self.assertIsNone(self.source.snapshot().battery)
         self.sample(5, '{"kind":"conn","epoch":2,"value":"disconnected"}')
         self.assertEqual(self.publish(5.01), [{'t': 'headset.conn', 'state': 'disconnected'}])
+
+    def test_compiler_scratch_is_passed_only_to_child(self):
+        original_temp = os.environ.get('TEMP')
+        with patch('host.headset.subprocess.CREATE_NO_WINDOW', 0, create=True), \
+             patch('host.headset.subprocess.Popen') as launch:
+            self.source._start(r'C:\path with spaces\build-headset-test')
+        env = launch.call_args.kwargs['env']
+        self.assertEqual(env['TEMP'], r'C:\path with spaces\build-headset-test')
+        self.assertEqual(env['TMP'], env['TEMP'])
+        self.assertEqual(os.environ.get('TEMP'), original_temp)
+
+    def test_compiler_scratch_is_cleaned_after_worker_exits(self):
+        stop, wake = threading.Event(), threading.Event()
+        paths = []
+        observed = []
+        worker = Mock()
+        worker.stdout = io.BytesIO(b'{"kind":"conn","epoch":1,"value":"connected"}\n')
+
+        def start(scratch):
+            paths.append(Path(scratch))
+            self.assertTrue(paths[0].is_dir())
+            return worker
+
+        def wait():
+            self.assertTrue(paths[0].is_dir())
+            observed.append(self.source.snapshot().conn.value)
+            stop.set()
+
+        worker.wait.side_effect = wait
+        with patch('host.headset.sys.platform', 'win32'), patch.object(self.source, '_start', start):
+            self.source.poll(stop, wake)
+        self.assertEqual(observed, ['connected'])
+        self.assertTrue(wake.is_set())
+        self.assertTrue(worker.stdout.closed)
+        self.assertFalse(paths[0].exists())

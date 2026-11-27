@@ -1,9 +1,11 @@
-"""USB JSONL encoding and single-owner reconnecting serial transport."""
+"""Shared JSONL encoding and publisher, with a reconnecting USB sink."""
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import json
+import re
 import sys
 import time
 
@@ -58,7 +60,7 @@ def state_frame(snapshot: Snapshot):
 def encode_frame(frame):
     payload = json.dumps(frame, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     if len(payload) > MAX_FRAME:
-        raise ValueError("USB frame too long")
+        raise ValueError("JSONL frame too long")
     return payload + b"\n"
 
 
@@ -224,16 +226,40 @@ class Publisher:
         self._git_due = 0.0
 
 
+def wait_for_link(sink, timeout=25):
+    deadline = time.monotonic() + timeout
+    while not sink.ensure():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def ble_address(value):
+    if re.fullmatch(r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}", value) is None:
+        raise argparse.ArgumentTypeError("expected a Bluetooth address like AA:BB:CC:DD:EE:FF")
+    return value.upper()
+
+
 def add_output_options(parser):
     outputs = parser.add_mutually_exclusive_group(required=True)
     outputs.add_argument("--port", help="Serial port, for example COM7")
-    outputs.add_argument("--no-serial", action="store_true", help="Discard USB output or print it with --diagnostics")
+    outputs.add_argument("--ble", type=ble_address, metavar="ADDRESS", help="Windows BLE address of the paired board")
+    outputs.add_argument("--no-serial", action="store_true", help="Discard output or print it with --diagnostics")
     parser.add_argument("--diagnostics", action="store_true", help="Emit only sanitized wire JSONL to stdout")
 
 
 def make_sink(args, parser):
     if args.no_serial:
         return FrameSink(diagnostics=args.diagnostics)
+    if args.ble:
+        if sys.platform != "win32":
+            parser.error("BLE output is currently supported on Windows only")
+        from .ble_transport import make_windows_link
+        try:
+            return FrameSink(make_windows_link(args.ble), args.diagnostics)
+        except ImportError:
+            parser.error("BLE output requires Bleak: python -m pip install -r host/requirements-ble.txt")
     try:
         import serial
     except ImportError:

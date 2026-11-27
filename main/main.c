@@ -10,6 +10,10 @@
 #include "esp_log.h"
 #include "sdkconfig.h"
 
+#ifdef CONFIG_BUDDY_BRIDGE_BLE
+#include "bridge_ble.h"
+#endif
+
 void app_main(void)
 {
     static buddy_board_t board;
@@ -27,12 +31,18 @@ void app_main(void)
 #ifndef CONFIG_BUDDY_BOARD_CHECK
     buddy_ds_poll_fn source = NULL;
 #ifndef CONFIG_BUDDY_DEMO_SOURCE
-    /* A failed driver leaves the real-mode UI offline, not in demo. */
+    /* A failed receiver leaves the real-mode UI offline, not in demo. */
     const esp_err_t rx_error = bridge_rx_start();
-    if (rx_error != ESP_OK) ESP_LOGE("buddy", "USB RX unavailable: %s", esp_err_to_name(rx_error));
+    if (rx_error != ESP_OK) ESP_LOGE("buddy", "bridge RX unavailable: %s", esp_err_to_name(rx_error));
     source = bridge_rx_pop;
 #endif
     buddy_device_start();
+#ifdef CONFIG_BUDDY_BRIDGE_BLE
+    if (rx_error == ESP_OK) {
+        const esp_err_t ble_error = bridge_ble_start();
+        if (ble_error != ESP_OK) ESP_LOGW("buddy", "BLE RX unavailable: %s", esp_err_to_name(ble_error));
+    }
+#endif
 #endif
     ESP_ERROR_CHECK(esp_lv_adapter_lock(1000));
 #ifdef CONFIG_BUDDY_BOARD_CHECK

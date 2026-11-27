@@ -1,9 +1,9 @@
 {
   "name": "@local/agent-buddy-dsh-relay",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
-  "description": "Send sanitized DSH activity to a local Agent Buddy bridge and start or stop that bridge from the DSH settings page.",
+  "description": "Agent-Desk relays DSH activity summaries to an ESP32 display over USB or Windows Bluetooth (BLE).",
   "exports": {
     ".": "./index.js",
     "./client": "./client/client.js",

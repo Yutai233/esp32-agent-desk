@@ -1,4 +1,4 @@
-"""Build and reload the Agent Buddy desktop preview on Windows."""
+"""Build and reload the ESP32 Agent Desk desktop preview on Windows."""
 
 import argparse
 import hashlib
@@ -143,7 +143,7 @@ def run(args):
     lvgl = lvgl_source(args.lvgl_source, project)
     sdk = sdl_sdk()
     variant = "quick" if args.quick else "normal"
-    build = CACHE / f"cmake-{variant}"
+    build = CACHE / f"cmake-agent-desk-{variant}"
     configure = [cmake, "-G", "Ninja", "-S", str(ROOT / "preview"), "-B", str(build),
                  f"-DCMAKE_MAKE_PROGRAM={ninja}", f"-DCMAKE_C_COMPILER={gcc}",
                  f"-DLVGL_SOURCE_DIR={lvgl}", f"-DSDL2_SDK={sdk}", f"-DBUDDY_PROJECT_SOURCE={project}",

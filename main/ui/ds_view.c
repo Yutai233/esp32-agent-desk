@@ -60,11 +60,27 @@ ui_ds_content_t ui_ds_content(ds_validity_t validity, ds_state_t state, ds_phase
         }
     }
     content.border = waiting && wait_elapsed_us / 400000 % 2 ? Color_DS_WAIT_EDGE : content.color;
-    if (notice != DS_NOTICE_NONE) {
-        const int64_t offset = notice_elapsed_us / 40000;
-        content.toast_slide = offset < 5 ? (int)(5 - offset) * 32 / 5 : 0;
-    }
+    if (notice != DS_NOTICE_NONE) content.toast_slide = ui_ds_toast_slide_px(notice_elapsed_us);
     return content;
+}
+
+int ui_ds_toast_slide_px(int64_t elapsed_us)
+{
+    /* 5 步 × 40ms：刚出现时 32（逻辑像素），之后逐步缩短，200ms 后完全落下。 */
+    const int64_t offset = elapsed_us / 40000;
+    return offset < 5 ? (int)(5 - offset) * UI_DS_TOAST_SLIDE_PX / 5 : 0;
+}
+
+const char *ui_ds_toast_notice_text(ds_notice_t notice)
+{
+    static const char *const messages[] = {"", "本轮结束", "任务运行出错", "等待你的确认"};
+    return (unsigned)notice < sizeof(messages) / sizeof(messages[0]) ? messages[notice] : "";
+}
+
+uint32_t ui_ds_toast_notice_color(ds_notice_t notice)
+{
+    static const uint32_t colors[] = {Color_EDGE, Color_DS_DONE, Color_DS_ERROR, Color_DS_WAITING};
+    return (unsigned)notice < sizeof(colors) / sizeof(colors[0]) ? colors[notice] : Color_EDGE;
 }
 
 ui_ds_status_t ui_ds_status_create(lv_obj_t *parent, int x, int y, int w)
@@ -113,20 +129,22 @@ ui_ds_toast_t ui_ds_toast_create_drop(lv_obj_t *page, int x, int y, int w)
     return toast;
 }
 
+void ui_ds_toast_show(const ui_ds_toast_t *toast, const char *text, uint32_t border, int slide_px)
+{
+    ui_text(toast->text, text);
+    ui_border_color(toast->panel, border);
+    lv_obj_set_y(toast->panel, UI_PX(toast->drop_from_top ? -slide_px : 208 + slide_px));
+    ui_visible(toast->panel, true);
+}
+
 void ui_ds_toast_update(const ui_ds_toast_t *toast, const ui_ds_content_t *content)
 {
     if (content->notice == DS_NOTICE_NONE) {
         ui_ds_toast_hide(toast);
         return;
     }
-    static const char *const messages[] = {"", "本轮结束", "任务运行出错", "等待你的确认"};
-    static const uint32_t colors[] = {Color_EDGE, Color_DS_DONE, Color_DS_ERROR, Color_DS_WAITING};
-    const char *message = messages[content->notice];
-
-    ui_text(toast->text, message);
-    ui_border_color(toast->panel, colors[content->notice]);
-    lv_obj_set_y(toast->panel, UI_PX(toast->drop_from_top ? -content->toast_slide : 208 + content->toast_slide));
-    ui_visible(toast->panel, true);
+    ui_ds_toast_show(toast, ui_ds_toast_notice_text(content->notice),
+                     ui_ds_toast_notice_color(content->notice), content->toast_slide);
 }
 
 void ui_ds_toast_hide(const ui_ds_toast_t *toast)

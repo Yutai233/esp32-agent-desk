@@ -1,4 +1,4 @@
-// Tests for the Agent Buddy bridge plugin (host half + browser half).
+// Tests for the ESP32 Agent Desk bridge plugin (host half + browser half).
 //
 // Run with: node host/test_bridge_plugin.mjs
 // These tests never touch a real DSH process: the host half is exercised against
@@ -47,12 +47,21 @@ test('bridgeArgs builds the python command line', () => {
     bridgeArgs({ comPort: '', diagnostics: true }, 9000),
     ['-m', 'host.bridge', '--listen-port', '9000', '--stop-on-stdin-eof', '--no-serial', '--diagnostics'],
   )
+  assert.deepEqual(
+    bridgeArgs({ transport: 'ble', bleAddress: '02:12:34:56:AB:CD', comPort: 'COM7' }, 9000),
+    ['-m', 'host.bridge', '--listen-port', '9000', '--stop-on-stdin-eof', '--ble', '02:12:34:56:AB:CD', '--report-ble-status'],
+  )
+  assert.ok(bridgeArgs({ transport: 'none', comPort: 'COM7' }).includes('--no-serial'))
 })
 
 test('applyPatch accepts the settings page payload and rejects bad values', () => {
   const base = defaultConfig()
   assert.equal(applyPatch(base, { enabled: true }).enabled, true)
-  assert.equal(applyPatch(base, { comPort: ' COM7 ' }).comPort, 'COM7')
+  assert.equal(applyPatch(base, { comPort: ' COM7 ' }).transport, 'usb')
+  assert.equal(applyPatch(base, { transport: 'ble', bleAddress: ' 02:12:34:56:ab:cd ' }).bleAddress, '02:12:34:56:AB:CD')
+  assert.throws(() => applyPatch(base, { transport: 'ble', bleAddress: 'ESP32 Agent Desk' }), /蓝牙地址不合法/)
+  assert.throws(() => applyPatch(base, { transport: 'wifi' }), /不支持的连接方式/)
+  assert.throws(() => applyPatch(base, { enabled: true, transport: 'usb' }), /请选择 USB 串口/)
   assert.equal(applyPatch(base, { comPort: '' }).comPort, '')
   assert.equal(applyPatch(base, { python: '"C:\\Python314\\python.exe"' }).python, 'C:\\Python314\\python.exe')
   assert.equal(applyPatch(base, { diagnostics: true }).diagnostics, true)
@@ -83,6 +92,8 @@ test('settings survive a round trip; a damaged file falls back to defaults', () 
     const next = {
       ...defaultConfig(),
       enabled: true,
+      transport: 'ble',
+      bleAddress: '02:12:34:56:AB:CD',
       comPort: 'COM9',
       diagnostics: true,
       gitWatchDir: path.join(dir, 'local repo'),
@@ -90,6 +101,10 @@ test('settings survive a round trip; a damaged file falls back to defaults', () 
     }
     writeConfig(next, file)
     assert.deepEqual(readConfig(file), next)
+    writeFileSync(file, JSON.stringify({ enabled: true, comPort: 'COM9' }), 'utf8')
+    assert.equal(readConfig(file).transport, 'usb')
+    writeFileSync(file, JSON.stringify({ enabled: true, comPort: '' }), 'utf8')
+    assert.equal(readConfig(file).transport, 'none')
     writeFileSync(file, '{not json', 'utf8')
     assert.deepEqual(readConfig(file), defaultConfig())
     assert.deepEqual(readConfig(path.join(dir, 'missing.json')), defaultConfig())
@@ -196,6 +211,52 @@ test('ports() reports detected serial devices or a readable error', async () => 
   }
 })
 
+test('Windows BLE supervisor scans and tracks link state until graceful exit', async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'abb-ble-'))
+  const port = 18771
+  const service = createBridgeService({ port, file: path.join(dir, 'config.json') })
+  try {
+    if (!(await service.state()).status.bleSupported) return t.skip('requires Windows 10 22H2 or Windows 11')
+    const pkg = path.join(dir, 'host')
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(pkg)
+    writeFileSync(path.join(pkg, '__init__.py'), '')
+    writeFileSync(path.join(pkg, 'ble_scan.py'), `import sys
+from pathlib import Path
+if Path('no-dep').exists(): sys.exit(3)
+print('[{"address":"02:12:34:56:ab:cd","name":"untrusted name"},{"address":"02:12:34:56:AB:CD"}]')
+`)
+    writeFileSync(path.join(pkg, 'bridge.py'), `import sys
+from pathlib import Path
+assert '--ble' in sys.argv and '--report-ble-status' in sys.argv
+assert '--port' not in sys.argv and '--no-serial' not in sys.argv
+print('AGENT_BUDDY_BLE_STATUS:retrying')
+print('AGENT_BUDDY_BLE_STATUS:connected', file=sys.stderr)
+sys.stdin.read()
+Path('released').write_text('yes')
+`)
+    await service.save({ projectDir: dir, transport: 'ble', bleAddress: '02:12:34:56:AB:CD' })
+    const scan = service.bleDevices({ python })
+    assert.equal(service.bleDevices({ python }), scan)
+    assert.throws(() => service.bleDevices({ python: ' ' }), /Python 命令不能为空/)
+    assert.equal(service.config.python, defaultConfig().python)
+    assert.deepEqual(await scan, { devices: [{ address: '02:12:34:56:AB:CD', name: 'ESP32 Agent Desk ABCD' }], error: null })
+    writeFileSync(path.join(dir, 'no-dep'), '')
+    assert.match((await service.bleDevices({ python })).error, /当前 Python 未安装蓝牙依赖/)
+    await service.save({ enabled: true, python })
+    assert.ok(await waitFor(() => service.status().bleLink === 'connected'
+      && service.status().log.includes('AGENT_BUDDY_BLE_STATUS:retrying')),
+    'stdout may not change authenticated state')
+    const stopped = await service.save({ enabled: false })
+    assert.equal(stopped.status.bleLink, null)
+    assert.equal(readFileSync(path.join(dir, 'released'), 'utf8'), 'yes')
+  } finally {
+    if (service.config.enabled) await service.save({ enabled: false })
+    service.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('the relay module still loads with the supervisor wired in', async () => {
   const mod = await import('./dsh-relay/index.js')
   assert.equal(mod.name, 'agent-buddy-dsh-relay')
@@ -237,6 +298,7 @@ function serviceStub() {
     async save(payload) { this.calls.push(['save', payload]); return { config: payload } },
     async restart() { return { status: { phase: 'running' } } },
     async ports() { return { ports: [], error: null } },
+    async bleDevices() { return { devices: [{ address: '02:12:34:56:AB:CD', name: 'ESP32 Agent Desk ABCD' }], error: null } },
   }
 }
 
@@ -252,6 +314,7 @@ test('bridge API registers all routes and answers the owner', async () => {
   const { routes, scope } = harness()
   assert.equal(installBridgeApi(scope, serviceStub()), true)
   assert.deepEqual([...routes.keys()].sort(), [
+    '/api/agent-buddy/ble-devices',
     '/api/agent-buddy/ports',
     '/api/agent-buddy/restart',
     '/api/agent-buddy/save',
@@ -268,6 +331,8 @@ test('bridge API registers all routes and answers the owner', async () => {
   assert.equal(body.rpcId, 'rpc-1')
   assert.equal(body.result.ok, true)
   assert.deepEqual(body.result.value, { config: { enabled: true }, status: { phase: 'off' } })
+  const scan = await (await routes.get('/api/agent-buddy/ble-devices').fetch(envelope())).json()
+  assert.deepEqual(scan.result.value, { devices: [{ address: '02:12:34:56:AB:CD', name: 'ESP32 Agent Desk ABCD' }], error: null })
 })
 
 test('bridge API admits only the owner and only a valid envelope', async () => {
@@ -278,6 +343,7 @@ test('bridge API admits only the owner and only a valid envelope', async () => {
   const stranger = harness({ principal: { kind: 'guest' } })
   installBridgeApi(stranger.scope, serviceStub())
   assert.equal((await stranger.routes.get('/api/agent-buddy/state').fetch(envelope())).status, 403)
+  assert.equal((await stranger.routes.get('/api/agent-buddy/ble-devices').fetch(envelope())).status, 403)
 
   const aborted = harness({ principal: { kind: 'owner' }, signal: { aborted: true } })
   installBridgeApi(aborted.scope, serviceStub())
@@ -422,6 +488,19 @@ function mountClient(snapshot) {
   }
 }
 
+test('Agent-Desk display metadata preserves the installed bundle ID', () => {
+  const read = relative => JSON.parse(readFileSync(path.join(here, 'dsh-relay', relative), 'utf8'))
+  const manifest = read('package.json')
+  assert.equal(manifest.name, '@local/agent-buddy-dsh-relay')
+  assert.match(manifest.description, /Agent-Desk/)
+  for (const language of ['zh', 'en']) {
+    const { meta } = read(`locale/${language}.json`)
+    assert.equal(meta.title, 'Agent-Desk')
+    assert.match(meta.description, /Agent-Desk/)
+    assert.doesNotMatch(meta.description, /Agent[ -]Buddy/)
+  }
+})
+
 test('client bundle registers a settings section and its icon', () => {
   const mounted = mountClient({ phase: 'loading', data: null, error: null, busy: false })
   assert.equal(mounted.plugin.inject.join(','), 'slots,connection')
@@ -430,10 +509,10 @@ test('client bundle registers a settings section and its icon', () => {
   const section = mounted.registrations.find(entry => entry.definition.name === 'settings.section')
   assert.ok(section)
   assert.equal(section.definition.id, 'agent-buddy-bridge')
-  assert.equal(section.definition.label, 'Agent Buddy')
+  assert.equal(section.definition.label, 'Agent-Desk')
   assert.equal(section.definition.order, 46)
   assert.ok(mounted.registrations.some(entry => entry.definition.name === 'settings.section.icon'))
-  assert.match(renderText(section.component()).join(' '), /Agent Buddy 桥接/)
+  assert.match(renderText(section.component()).join(' '), /Agent-Desk 桥接/)
 })
 
 test('client section renders loading, running and error states', () => {
@@ -471,6 +550,18 @@ test('client section renders loading, running and error states', () => {
   const failingText = renderText(sectionOf(failing)()).join(' ')
   assert.match(failingText, /异常退出/)
   assert.match(failingText, /exit 2/)
+})
+
+test('client distinguishes running bridge and authenticated BLE link', () => {
+  const config = { ...defaultConfig(), enabled: true, transport: 'ble', bleAddress: '02:12:34:56:AB:CD' }
+  const status = { phase: 'running', bleSupported: true, pid: 42, port: 8765 }
+  const render = patch => renderText(mountClient({ data: { config, status: { ...status, ...patch } } }).section()()).join(' ')
+  assert.match(render({ bleLink: 'waiting' }), /PID 42.*蓝牙链路.*等待设备/)
+  assert.match(render({ bleLink: 'connected' }), /蓝牙链路.*已连接/)
+  assert.match(render({ bleLink: 'retrying' }), /蓝牙链路.*正在重试/)
+  assert.match(render({ phase: 'off', external: true, pid: null }), /先关闭命令行里手动启动的桥接/)
+  assert.match(render({}), /扫描设备/)
+  assert.match(render({}), /PIN 只在 Windows 输入/)
 })
 
 test('built client bundle matches its sources', () => {

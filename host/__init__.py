@@ -1,1 +1,1 @@
-"""Agent Buddy host bridge and USB replay utilities."""
+"""ESP32 Agent Desk host bridge and USB replay utilities."""

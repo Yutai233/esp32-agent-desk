@@ -1,4 +1,4 @@
-"""Run the local DSH relay receiver and publish sanitized serial snapshots."""
+"""Run the local DSH relay receiver and publish sanitized snapshots."""
 
 from __future__ import annotations
 
@@ -144,20 +144,23 @@ def main(argv=None):
         action="store_true",
         help="Exit when stdin reaches end of file (used by an embedding parent)",
     )
+    parser.add_argument("--report-ble-status", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.report_ble_status and not args.ble:
+        parser.error("--report-ble-status requires --ble")
     if not 1 <= args.listen_port <= 65535:
         parser.error("listen port must be in 1..65535")
     token = os.environ.get(TOKEN_ENV)
     if token is not None and re.fullmatch(r"[A-Za-z0-9_-]{16,128}", token) is None:
         parser.error(f"{TOKEN_ENV} must be 16–128 letters, digits, underscores, or hyphens")
-    sink = make_sink(args, parser)
-    aggregate = Aggregator(require_relay=args.port is not None)
+    aggregate = Aggregator(require_relay=not args.no_serial)
     wake = threading.Event()
     try:
         server = RelayServer(args.listen_port, aggregate, wake, None if token is None else f"Bearer {token}".encode("ascii"))
     except OSError:
         parser.error("could not bind the requested loopback port")
     with server:
+        sink = make_sink(args, parser)
         thread = threading.Thread(target=server.serve_forever, name="relay-http", daemon=True)
         thread.start()
         stop = threading.Event()
@@ -189,21 +192,30 @@ def main(argv=None):
             threading.Thread(target=source.poll, args=(stop,), name=f"pc-{field}", daemon=True).start()
         if args.stop_on_stdin_eof:
             threading.Thread(target=watch_stdin, args=(stop, wake), name="stdin-eof", daemon=True).start()
+        link_status = None
+        has_connected = False
         try:
             while not stop.is_set():
                 wake.clear()
                 publisher.tick(time.monotonic(), aggregate.snapshot())
+                if args.report_ble_status:
+                    ready = sink.link.ready
+                    has_connected = has_connected or ready
+                    new_status = 'connected' if ready else ('retrying' if has_connected or sink.link.retrying else 'waiting')
+                    if new_status != link_status:
+                        print(f'AGENT_BUDDY_BLE_STATUS:{new_status}', file=sys.stderr, flush=True)
+                        link_status = new_status
                 wake.wait(0.1)
         except (KeyboardInterrupt, BrokenPipeError):
             return 0
         finally:
             stop.set()
+            sink.close()
             if headset_thread:
                 headset.close()
                 headset_thread.join(timeout=2)
             server.shutdown()
             thread.join()
-            sink.close()
     return 0
 
 

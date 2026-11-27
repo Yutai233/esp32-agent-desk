@@ -1,11 +1,13 @@
 #pragma once
 
+#include "bridge_connection.h"
 #include "ds_view.h"
 #include "headset_model.h"
 #include "ui_theme.h"
 #include "whale/whale_assets.h"
 
 void ui_home_create(lv_obj_t *page, bool demo);
+void ui_home_set_transport(buddy_transport_t transport);
 void ui_home_set_cards(const uint8_t slots[BUDDY_HOME_SLOT_COUNT]);
 void ui_home_git_update(const git_push_t *data, bool allow_motion, int64_t now_us);
 void ui_home_set_visible(bool visible, int64_t now_us);

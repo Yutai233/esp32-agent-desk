@@ -1,8 +1,8 @@
 window.__ModuleLoader__.load({
  id: '@local/agent-buddy-dsh-relay',
  factory(require) {
- const CSS_TEXT = "/* Agent Buddy bridge — settings page. DSH design tokens only, so it follows the theme. */\n.abb{display:flex;flex-direction:column;gap:14px;max-width:820px;padding:4px 2px 28px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}\n.abb *{box-sizing:border-box}\n\n.abb-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}\n.abb-heading{min-width:0}\n.abb-title{margin:0;font-size:15px;font-weight:600;line-height:24px}\n.abb-desc{margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:19px}\n.abb-footer,.abb-foot{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:18px;overflow-wrap:anywhere}\n\n.abb-pill{display:inline-flex;align-items:center;gap:6px;flex:none;max-width:60%;padding:3px 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;white-space:nowrap}\n.abb-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}\n.abb-pill--ok{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 45%,transparent)}\n.abb-pill--busy{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent)}\n.abb-pill--warn{color:var(--dsw-alias-state-warn-label);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-label) 45%,transparent)}\n.abb-pill--error{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent)}\n.abb-pill--idle{color:var(--dsw-alias-label-tertiary)}\n.abb-pill--busy .abb-dot{animation:abb-pulse 1.4s ease-in-out infinite}\n@keyframes abb-pulse{0%,100%{opacity:1}50%{opacity:.25}}\n@media (prefers-reduced-motion:reduce){.abb-pill--busy .abb-dot{animation:none}}\n\n.abb-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}\n.abb-cell{display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}\n.abb-cell__label{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}\n.abb-cell__value{font-weight:500;font-size:12px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n\n.abb-form{display:flex;flex-direction:column;border:.5px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-2);padding:0 14px}\n.abb-field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:center;padding:12px 0;border-top:.5px solid var(--dsw-alias-border-l1)}\n.abb-field:first-child{border-top:0}\n.abb-field__text{min-width:0}\n.abb-field__label{font-weight:500;line-height:20px}\n.abb-field__control{display:flex;justify-content:flex-end;align-items:center;gap:8px;min-width:0}\n.abb-field__extra{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;margin-top:-2px}\n.abb-hint{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:17px}\n.abb-hint--error{color:var(--dsw-alias-state-error-primary)}\n.abb-inline{display:flex;align-items:center;gap:8px;min-width:0}\n.abb-inline .abb-input{width:150px}\n.abb-input{height:30px;padding:0 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;min-width:0}\n.abb-input--wide{width:340px;max-width:100%}\n.abb-input:focus-visible,.abb-btn:focus-visible,.abb-switch:focus-visible,.abb-chip:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}\n.abb-input::placeholder{color:var(--dsw-alias-label-tertiary)}\n\n.abb-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}\n.abb-btn{height:30px;padding:0 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap}\n.abb-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}\n.abb-btn:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active)}\n.abb-btn:disabled{opacity:.45;cursor:default}\n.abb-btn--primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-bg-layer-1)}\n.abb-btn--primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}\n\n.abb-switch{position:relative;width:38px;height:22px;flex:none;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-border-l3);cursor:pointer;transition:background .15s ease}\n.abb-switch__thumb{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--dsw-alias-switch-thumb,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s ease}\n.abb-switch--on{background:var(--dsw-alias-brand-primary)}\n.abb-switch--on .abb-switch__thumb{transform:translateX(16px)}\n.abb-switch:disabled{opacity:.45;cursor:default}\n@media (prefers-reduced-motion:reduce){.abb-switch,.abb-switch__thumb{transition:none}}\n\n.abb-portlist{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.abb-chip{display:inline-flex;align-items:baseline;gap:6px;height:26px;padding:0 9px;border:.5px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:24px;cursor:pointer}\n.abb-chip:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.abb-chip__sub{color:var(--dsw-alias-label-tertiary);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n\n.abb-alert{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;font-size:12px;line-height:19px;overflow-wrap:anywhere}\n.abb-alert--ok{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent)}\n.abb-alert--error{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent)}\n.abb-alert--warn{color:var(--dsw-alias-state-warn-label);background:color-mix(in srgb,var(--dsw-alias-state-warn-label) 10%,transparent)}\n\n.abb-logbox{border:.5px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-2);overflow:hidden}\n.abb-logbox__head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 14px;cursor:pointer;font-weight:500;font-size:12px;line-height:18px;list-style:none}\n.abb-logbox__head::-webkit-details-marker{display:none}\n.abb-logbox[open] .abb-logbox__head{border-bottom:.5px solid var(--dsw-alias-border-l1)}\n.abb-log{display:block;margin:0;padding:10px 14px;max-height:220px;overflow:auto;background:var(--dsw-alias-bg-mask-1);color:var(--dsw-alias-label-secondary);font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:11px;line-height:17px;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}\n\n@media (max-width:720px){\n  .abb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}\n  .abb-field{grid-template-columns:minmax(0,1fr)}\n  .abb-field__control{justify-content:flex-start}\n  .abb-input--wide,.abb-inline .abb-input{width:100%}\n  .abb-inline{flex-wrap:wrap}\n}\n";
-// Agent Buddy bridge — Settings section for the browser half.
+ const CSS_TEXT = "/* ESP32 Agent Desk bridge — settings page. DSH design tokens only, so it follows the theme. */\n.abb{display:flex;flex-direction:column;gap:14px;max-width:820px;padding:4px 2px 28px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}\n.abb *{box-sizing:border-box}\n\n.abb-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}\n.abb-heading{min-width:0}\n.abb-title{margin:0;font-size:15px;font-weight:600;line-height:24px}\n.abb-desc{margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:19px}\n.abb-footer,.abb-foot{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:18px;overflow-wrap:anywhere}\n\n.abb-pill{display:inline-flex;align-items:center;gap:6px;flex:none;max-width:60%;padding:3px 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;white-space:nowrap}\n.abb-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}\n.abb-pill--ok{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 45%,transparent)}\n.abb-pill--busy{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent)}\n.abb-pill--warn{color:var(--dsw-alias-state-warn-label);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-label) 45%,transparent)}\n.abb-pill--error{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent)}\n.abb-pill--idle{color:var(--dsw-alias-label-tertiary)}\n.abb-pill--busy .abb-dot{animation:abb-pulse 1.4s ease-in-out infinite}\n@keyframes abb-pulse{0%,100%{opacity:1}50%{opacity:.25}}\n@media (prefers-reduced-motion:reduce){.abb-pill--busy .abb-dot{animation:none}}\n\n.abb-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}\n.abb-cell{display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}\n.abb-cell__label{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}\n.abb-cell__value{font-weight:500;font-size:12px;line-height:18px;overflow-wrap:anywhere}\n\n.abb-form{display:flex;flex-direction:column;border:.5px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-2);padding:0 14px}\n.abb-field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:center;padding:12px 0;border-top:.5px solid var(--dsw-alias-border-l1)}\n.abb-field:first-child{border-top:0}\n.abb-field__text{min-width:0}\n.abb-field__label{font-weight:500;line-height:20px}\n.abb-field__control{display:flex;justify-content:flex-end;align-items:center;gap:8px;min-width:0}\n.abb-field__extra{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;margin-top:-2px}\n.abb-hint{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:17px}\n.abb-hint--error{color:var(--dsw-alias-state-error-primary)}\n.abb-inline{display:flex;align-items:center;gap:8px;min-width:0}\n.abb-inline .abb-input{width:150px}\n.abb-input{height:30px;padding:0 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;min-width:0}\nselect.abb-input option{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}\n.abb-input--wide{width:340px;max-width:100%}\n.abb-input:focus-visible,.abb-btn:focus-visible,.abb-switch:focus-visible,.abb-chip:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}\n.abb-input::placeholder{color:var(--dsw-alias-label-tertiary)}\n\n.abb-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}\n.abb-btn{height:30px;padding:0 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap}\n.abb-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}\n.abb-btn:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active)}\n.abb-btn:disabled{opacity:.45;cursor:default}\n.abb-btn--primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-bg-layer-1)}\n.abb-btn--primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}\n\n.abb-switch{position:relative;width:38px;height:22px;flex:none;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-border-l3);cursor:pointer;transition:background .15s ease}\n.abb-switch__thumb{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--dsw-alias-switch-thumb,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s ease}\n.abb-switch--on{background:var(--dsw-alias-brand-primary)}\n.abb-switch--on .abb-switch__thumb{transform:translateX(16px)}\n.abb-switch:disabled{opacity:.45;cursor:default}\n@media (prefers-reduced-motion:reduce){.abb-switch,.abb-switch__thumb{transition:none}}\n\n.abb-portlist{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.abb-chip{display:inline-flex;align-items:baseline;gap:6px;height:26px;padding:0 9px;border:.5px solid var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:24px;cursor:pointer}\n.abb-chip:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.abb-chip[aria-pressed=true]{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}\n.abb [role=status]:empty{display:none}\n.abb-chip__sub{color:var(--dsw-alias-label-tertiary);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n\n.abb-alert{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;font-size:12px;line-height:19px;overflow-wrap:anywhere}\n.abb-alert--ok{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent)}\n.abb-alert--error{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent)}\n.abb-alert--warn{color:var(--dsw-alias-state-warn-label);background:color-mix(in srgb,var(--dsw-alias-state-warn-label) 10%,transparent)}\n\n.abb-logbox{border:.5px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-2);overflow:hidden}\n.abb-logbox__head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 14px;cursor:pointer;font-weight:500;font-size:12px;line-height:18px;list-style:none}\n.abb-logbox__head::-webkit-details-marker{display:none}\n.abb-logbox[open] .abb-logbox__head{border-bottom:.5px solid var(--dsw-alias-border-l1)}\n.abb-log{display:block;margin:0;padding:10px 14px;max-height:220px;overflow:auto;background:var(--dsw-alias-bg-mask-1);color:var(--dsw-alias-label-secondary);font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:11px;line-height:17px;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}\n\n@media (max-width:720px){\n  .abb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}\n  .abb-field{grid-template-columns:minmax(0,1fr)}\n  .abb-field__control{justify-content:flex-start}\n  .abb-input--wide,.abb-inline .abb-input{width:100%}\n  .abb-inline{flex-wrap:wrap}\n}\n";
+// Agent-Desk bridge — Settings section for the browser half.
 //
 // This file is bundled by client/build.mjs into the lazy CommonJS factory that
 // DSH's client module loader expects. It must not import Harness client packages
@@ -22,6 +22,7 @@ function makeStore(connection) {
   let timer = null;
   let alive = true;
   let inflight = false;
+  let revision = 0;
 
   const publish = (patch) => { snap = { ...snap, ...patch }; for (const fn of listeners) fn(); };
 
@@ -32,13 +33,14 @@ function makeStore(connection) {
   }
 
   async function refresh() {
-    if (inflight || !alive) return;
+    if (inflight || !alive || snap.busy) return;
+    const requestRevision = revision;
     inflight = true;
     try {
       const data = await call('state');
-      if (alive) publish({ data, error: null, phase: 'ready' });
+      if (alive && requestRevision === revision) publish({ data, error: null, phase: 'ready' });
     } catch (e) {
-      if (alive) publish({ phase: snap.data ? 'ready' : 'error', error: String(e.message || e) });
+      if (alive && requestRevision === revision) publish({ phase: snap.data ? 'ready' : 'error', error: String(e.message || e) });
     } finally {
       inflight = false;
     }
@@ -57,6 +59,7 @@ function makeStore(connection) {
     stop() { alive = false; clearTimeout(timer); },
     refresh,
     async save(patch) {
+      revision += 1;
       publish({ busy: true });
       try {
         const data = await call('save', patch);
@@ -65,6 +68,7 @@ function makeStore(connection) {
       } catch (e) { publish({ busy: false }); throw e; }
     },
     async restart() {
+      revision += 1;
       publish({ busy: true });
       try {
         const data = await call('restart');
@@ -73,6 +77,7 @@ function makeStore(connection) {
       } catch (e) { publish({ busy: false }); throw e; }
     },
     async ports() { return await call('ports'); },
+    async bleDevices(python) { return await call('ble-devices', { python }); },
   };
 }
 
@@ -128,6 +133,8 @@ function BridgeSection({ store }) {
   const [message, setMessage] = useState(null);
   const [ports, setPorts] = useState(null);
   const [portsError, setPortsError] = useState(null);
+  const [bleScan, setBleScan] = useState(null);
+  const [scanning, setScanning] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const logRef = useRef(null);
 
@@ -145,8 +152,10 @@ function BridgeSection({ store }) {
   }, [logText, logOpen]);
 
   const enabled = draft ? !!draft.enabled : !!(config && config.enabled);
-  const pill = phaseInfo(status, enabled);
-  const pending = busy || !!snap.busy;
+  const output = (draft || config || {}).transport || (config && config.comPort ? 'usb' : 'none');
+  const pill = snap.busy ? { tone: 'busy', text: '正在应用…' }
+    : snap.error && data ? { tone: 'warn', text: '状态已过期' } : phaseInfo(status, !!(config && config.enabled));
+  const pending = busy || scanning || !!snap.busy;
 
   function update(key, value) {
     setDraft((prev) => ({ ...(prev || config || {}), [key]: value }));
@@ -161,7 +170,9 @@ function BridgeSection({ store }) {
     try {
       await store.save({
         enabled: !!draft.enabled,
+        transport: output,
         comPort: draft.comPort || '',
+        bleAddress: draft.bleAddress || '',
         python: draft.python,
         diagnostics: !!draft.diagnostics,
         gitWatchDir: draft.gitWatchDir || '',
@@ -204,9 +215,23 @@ function BridgeSection({ store }) {
     }
   }
 
+  async function detectBluetooth() {
+    if (pending) return;
+    setScanning(true);
+    setBleScan(null);
+    try {
+      const found = await store.bleDevices(draft?.python ?? config.python);
+      setBleScan({ devices: Array.isArray(found?.devices) ? found.devices : [], error: found?.error || null });
+    } catch (e) {
+      setBleScan({ devices: [], error: String(e.message || e) });
+    } finally {
+      setScanning(false);
+    }
+  }
+
   const header = h('header', { className: 'abb-head' },
     h('div', { className: 'abb-heading' },
-      h('h2', { className: 'abb-title' }, 'Agent Buddy 桥接'),
+      h('h2', { className: 'abb-title' }, 'Agent-Desk 桥接'),
       h('p', { className: 'abb-desc' }, '由插件启动本机的 Python 桥接进程：DSH 活动经它写入 ESP32 屏幕，进程随 DSH 一起结束。')),
     h('span', { className: 'abb-pill abb-pill--' + pill.tone }, h('i', { className: 'abb-dot' }), pill.text));
 
@@ -223,15 +248,26 @@ function BridgeSection({ store }) {
     h('span', { className: 'abb-cell__label' }, label),
     h('b', { className: 'abb-cell__value' }, value));
 
-  const portValue = config && config.comPort ? config.comPort : '不写串口（只发事件）';
+  const savedOutput = config.transport || (config.comPort ? 'usb' : 'none');
+  const linkText = { waiting: '等待设备…', connected: '已连接', retrying: '未连接，正在重试…' };
+  const outputValue = savedOutput === 'ble' ? '蓝牙 (BLE)' : savedOutput === 'usb' ? (config.comPort || 'USB 串口') : '仅本机接收';
+  const bleSupported = status?.bleSupported === true;
+  const linkStatus = snap.busy ? '正在应用…' : snap.error ? '状态已过期'
+    : (linkText[status?.bleLink] || '未连接');
+  const retryHint = !snap.busy && !snap.error && savedOutput === 'ble' && status?.bleLink === 'retrying';
+  const externalHint = status?.external && config.enabled && status.phase === 'off'
+    ? '先关闭命令行里手动启动的桥接，再点「重启桥接」。' : null;
   return h('section', { className: 'abb' },
     header,
 
     h('div', { className: 'abb-grid' },
       cell('桥接进程', status && status.pid ? 'PID ' + status.pid : pill.text),
       cell('监听地址', status ? '127.0.0.1:' + status.port : '—'),
-      cell('串口', portValue),
-      cell('运行时长', status && status.startedAt ? elapsed(status.startedAt) : '—')),
+      cell('已保存的连接方式', outputValue),
+      cell(savedOutput === 'ble' ? '蓝牙链路' : '运行时长', savedOutput === 'ble'
+        ? linkStatus : (status?.startedAt ? elapsed(status.startedAt) : '—'))),
+    retryHint ? h('div', { className: 'abb-alert abb-alert--warn' },
+      '确认开发板已上电、Windows 已配对、地址正确，且没有其他电脑或桥接正在连接。') : null,
 
     h('div', { className: 'abb-form' },
       h(Field, {
@@ -240,25 +276,57 @@ function BridgeSection({ store }) {
         control: h(Switch, { checked: enabled, disabled: pending, onChange: (v) => update('enabled', v), label: '启用桥接' }),
       }),
       h(Field, {
+        label: '连接方式',
+        hint: 'USB 和蓝牙一次只使用一种；仅本机接收时不会向屏幕发送数据。',
+        control: h('select', { className: 'abb-input', value: output, disabled: pending,
+          'aria-label': '连接方式', onChange: (e) => update('transport', e.target.value) },
+          h('option', { value: 'none' }, '仅本机接收'),
+          h('option', { value: 'usb' }, 'USB 串口'),
+          h('option', { value: 'ble', disabled: !bleSupported && output !== 'ble' },
+            bleSupported ? '蓝牙 (BLE)' : '蓝牙 (需 Windows 10 22H2 或 11)')),
+      }),
+      output === 'ble' ? h(Field, {
+        label: '蓝牙设备',
+        hintId: 'abb-ble-hint',
+        hint: '新电脑请先在 Windows「设置 → 蓝牙和设备 → 添加设备」配对。PIN 只在 Windows 输入。设备需要支持 BLE 的固件。',
+        control: h('div', { className: 'abb-inline' },
+          h('input', { className: 'abb-input', value: draft?.bleAddress || '', placeholder: 'AA:BB:CC:DD:EE:FF',
+            maxLength: 17, spellCheck: false, autoComplete: 'off', disabled: pending,
+            'aria-label': '开发板蓝牙地址', 'aria-describedby': 'abb-ble-hint',
+            onChange: (e) => update('bleAddress', e.target.value) }),
+          h('button', { type: 'button', className: 'abb-btn', disabled: pending || !bleSupported,
+            onClick: detectBluetooth }, scanning ? '扫描中…' : '扫描设备')),
+        extra: h('div', { className: 'abb-portlist', 'aria-live': 'polite' },
+          h('div', { className: 'abb-hint' }, '扫描使用下方填写的 Python，不会保存设置。缺少依赖时，在项目目录用该 Python 运行 -m pip install -r host/requirements-ble.txt。'),
+          bleScan?.error ? h('div', { className: 'abb-hint abb-hint--error' }, bleScan.error) : null,
+          bleScan && !bleScan.error && !bleScan.devices.length
+            ? h('div', { className: 'abb-hint' }, '未发现设备。确认开发板已上电且未被其他电脑或桥接连接；也可手动填写地址。') : null,
+          (bleScan?.devices || []).map((device) => h('button', { key: device.address, type: 'button', className: 'abb-chip',
+            disabled: pending, 'aria-pressed': (draft?.bleAddress || '').trim().toUpperCase() === device.address,
+            onClick: () => update('bleAddress', device.address) }, device.name,
+            h('span', { className: 'abb-chip__sub' }, device.address)))),
+      }) : null,
+      output === 'usb' ? h(Field, {
         label: '串口',
-        hint: '留空表示不写串口，只接收事件；填写后由桥接以 115200 波特率打开。',
+        hint: '桥接以 115200 波特率打开所选串口。',
         control: h('div', { className: 'abb-inline' },
           h('input', {
             className: 'abb-input', value: (draft && draft.comPort) || '', placeholder: '例如 COM7',
-            spellCheck: false, list: 'abb-port-list', autoComplete: 'off',
+            spellCheck: false, list: 'abb-port-list', autoComplete: 'off', disabled: pending,
+            'aria-label': 'USB 串口',
             onChange: (e) => update('comPort', e.target.value),
           }),
           h('button', { type: 'button', className: 'abb-btn', disabled: pending, onClick: detect }, '检测串口')),
-        extra: (ports && ports.length) || portsError
+        extra: ports !== null || portsError
           ? h('div', { className: 'abb-portlist' },
             portsError ? h('div', { className: 'abb-hint abb-hint--error' }, portsError) : null,
             (ports || []).map((p) => h('button', {
-              key: p.device, type: 'button', className: 'abb-chip',
+              key: p.device, type: 'button', className: 'abb-chip', disabled: pending,
               onClick: () => update('comPort', p.device),
             }, p.device, p.description ? h('span', { className: 'abb-chip__sub' }, p.description) : null)),
             !portsError && ports && !ports.length ? h('div', { className: 'abb-hint' }, '没有检测到串口设备') : null)
           : null,
-      }),
+      }) : null,
       h(Field, {
         label: '待推送卡 · Git 仓库',
         hint: '使用支持此卡的固件时，当前分支有待推送提交才会显示在屏幕首页第三槽。填本机仓库根目录的绝对路径，留空关闭。仅比较本地上游记录，不拉取、不推送。桥接已启用时，保存改动会自动重启桥接。',
@@ -272,7 +340,7 @@ function BridgeSection({ store }) {
       }),
       h(Field, {
         label: '诊断日志',
-        hint: '把桥接实际写出的串口帧打印到下方日志，排查协议时再打开。',
+        hint: '把桥接实际发送的帧打印到下方日志，排查协议时再打开。',
         control: h(Switch, { checked: !!(draft && draft.diagnostics), disabled: pending, onChange: (v) => update('diagnostics', v), label: '诊断日志' }),
       }),
       h(Field, {
@@ -291,12 +359,14 @@ function BridgeSection({ store }) {
     h('div', { className: 'abb-actions' },
       h('button', { type: 'button', className: 'abb-btn abb-btn--primary', disabled: pending || !dirty, onClick: submit },
         busy ? '处理中…' : (dirty ? '保存并应用' : '已保存')),
-      h('button', { type: 'button', className: 'abb-btn', disabled: pending || !enabled, onClick: restartBridge }, '重启桥接'),
+      h('button', { type: 'button', className: 'abb-btn', disabled: pending || dirty || !config.enabled, onClick: restartBridge }, '重启桥接'),
       dirty ? h('span', { className: 'abb-hint' }, '有未保存的修改') : null),
 
-    message ? h('div', { className: 'abb-alert abb-alert--' + message.kind }, message.text) : null,
-    status && status.message && status.message !== (message && message.text) ? h('div', { className: 'abb-alert abb-alert--warn' }, status.message) : null,
-    !message && snap.error ? h('div', { className: 'abb-alert abb-alert--error' }, '读取状态失败：' + snap.error) : null,
+    h('div', { role: 'status' }, message ? h('div', { className: 'abb-alert abb-alert--' + message.kind }, message.text) : null),
+    externalHint ? h('div', { className: 'abb-alert abb-alert--warn' }, externalHint)
+      : status?.message && status.message !== (message && message.text)
+        ? h('div', { className: 'abb-alert abb-alert--warn' }, status.message) : null,
+    snap.error ? h('div', { className: 'abb-alert abb-alert--error', role: 'alert' }, '读取状态失败：' + snap.error) : null,
 
     h('details', {
       className: 'abb-logbox', open: logOpen,
@@ -329,7 +399,7 @@ return {
     const slots = ctx.get('slots');
     const connection = ctx.get('connection');
     if (!slots || !connection || typeof connection.rpc?.call !== 'function') {
-      throw new Error('Agent Buddy 桥接插件需要 slots 与 connection 服务');
+      throw new Error('Agent-Desk 桥接插件需要 slots 与 connection 服务');
     }
     const store = makeStore(connection);
     if (!document.querySelector('style[data-plugin-css="' + CSS_ID + '"]')) {
@@ -342,7 +412,7 @@ return {
       });
     }
     slots.inject('settings.section', () => slots.register({
-      name: 'settings.section', id: 'agent-buddy-bridge', order: 46, label: 'Agent Buddy',
+      name: 'settings.section', id: 'agent-buddy-bridge', order: 46, label: 'Agent-Desk',
     }, () => h(BridgeSection, { store })));
     slots.inject('settings.section.icon', () => slots.register({
       name: 'settings.section.icon', id: 'agent-buddy-bridge',

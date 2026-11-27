@@ -1,6 +1,6 @@
-# Agent Buddy 主机桥接（M2）
+# ESP32 Agent Desk 主机桥接
 
-先用虚构回放验证 USB 和板端画面，再接 DSH。桥接只支持本机 IPv4 回环和显式指定的串口；不会扫描设备，不会写 DSH 配置，不会保存事件，也不能从屏幕回答问题或批准操作。
+先用虚构回放验证传输和板端画面，再接 DSH。HTTP 只监听本机 IPv4 回环；设备输出可显式选择 USB 串口，或按 [Windows BLE 指南](#7-windows-ble) 选择单个设备地址。桥接不会写 DSH 配置、保存事件，也不能从屏幕回答问题或批准操作。
 
 ## 1. 回放：无需 DSH
 
@@ -25,7 +25,7 @@ python -m host.replay_wire --port COM7 --diagnostics
 
 ### 2.1 由 DSH 插件托管（推荐）
 
-本仓库的 Host bundle 自带「Agent Buddy」设置页：加载 bundle 后打开 **设置 → Agent Buddy**，勾选「启用桥接」并保存，插件就会按设置启动 `python -m host.bridge`；DSH 退出时子进程随之结束，不必再手动跑命令。串口、诊断日志、Python 路径、重启和最近 80 行子进程日志都在同一页。详情见 [dsh-relay/README](<dsh-relay/README.md>)。
+本仓库的 Host bundle 自带「Agent-Desk」设置页：加载 bundle 后打开 **设置 → Agent-Desk**，勾选「启用桥接」并保存，插件就会按设置启动 `python -m host.bridge`；DSH 退出时子进程随之结束，不必再手动跑命令。串口、诊断日志、Python 路径、重启和最近 80 行子进程日志都在同一页。详情见 [dsh-relay/README](<dsh-relay/README.md>)。
 
 ### 2.2 手动启动（回放与排障）
 
@@ -37,7 +37,7 @@ python -m host.bridge --no-serial --diagnostics
 python -m host.bridge --port COM7
 ```
 
-本仓库提供一个可选 Host bundle，针对已安装的 DSH `0.2.2-rc.5` 文档和运行时代码实现；不是 Claude 兼容 hook，也不会自动安装。安装或启动前确认目标 profile，建议先选单独的测试 profile。加载 bundle 后需要**重启一次 DSH**（重建 Loader 条目）才能在设置里看到「Agent Buddy」页。以下是为用户提供的显式安装/卸载命令；不是运行桥接所需的自动操作：
+本仓库提供一个可选 Host bundle，针对已安装的 DSH `0.2.2-rc.5` 文档和运行时代码实现；不是 Claude 兼容 hook，也不会自动安装。安装或启动前确认目标 profile，建议先选单独的测试 profile。加载 bundle 后需要**重启一次 DSH**（重建 Loader 条目）才能在设置里看到「Agent-Desk」页。以下是为用户提供的显式安装/卸载命令；不是运行桥接所需的自动操作：
 
 ```powershell
 # dsh 是与目标 Host 同一安装、同一 DSH_HOME 的 CLI；使用绝对 file: 路径。
@@ -68,7 +68,7 @@ dsh plugin --profile <测试-profile> remove @local/agent-buddy-dsh-relay
 
 最后一个工具若在 1 秒内结束，桥接在该轮仍进行时额外保留 2 秒「工作中」；工具开始和结束即使都落在两次串口快照之间，也能发出工作状态。实际运行中的工具和等待始终优先。同一会话进入等待、换轮、结束或关闭会清除保留，不延迟完成或报错；长工具结束不延时。这只改变 Python 桥接的显示聚合，不改串口协议，已有设备只需重启 Python 桥接，无需重刷或重装 relay。
 
-USB 是每行一个 UTF-8 JSON 对象，LF 分帧、单行载荷最多 2048 字节；每 2 秒 `ping`，有效 `ds` 变化即发且至少每 5 秒重发。有统计值时 `ds` 附带 `tok`（非负整数）、`bm`（有符号整数分）及 `bc`（1=CNY、2=USD；与 `bm` 成对）。`th` 和 `bh` 分别是可选的 Token／余额历史，最后一项和对应当前值一致；`th` 中未知日为 `null`，真实 0 不省略。示例：
+USB 和 BLE 都使用 JSONL：每行一个 UTF-8 JSON 对象，LF 分帧、单行载荷最多 2048 字节；每 2 秒 `ping`，有效 `ds` 变化即发且至少每 5 秒重发。有统计值时 `ds` 附带 `tok`（非负整数）、`bm`（有符号整数分）及 `bc`（1=CNY、2=USD；与 `bm` 成对）。`th` 和 `bh` 分别是可选的 Token／余额历史，最后一项和对应当前值一致；`th` 中未知日为 `null`，真实 0 不省略。示例：
 
 ```jsonl
 {"t":"ping","now":1795268700,"tz":28800}
@@ -87,13 +87,13 @@ USB 是每行一个 UTF-8 JSON 对象，LF 分帧、单行载荷最多 2048 字�
 
 ### 3.2 主页的 Git 待推送遥测
 
-通过 **DSH 设置 → Agent Buddy → 待推送卡 · Git 仓库** 填本地 Git 工作树根目录（留空关闭），或在手动启动命令添加 `--git-watch-dir "D:\Projects\my-repo"`。需要本机有支持 `--no-lazy-fetch` 的 Git。桥接只读所选目录当前分支与本地上游引用的差集，不扫描其他工作树，不检测未提交文件，不访问 GitHub，不执行 `fetch` 或 `push`。上游没更新时以本机所知为准；即使已分叉，也只数当前分支独有的提交。
+通过 **DSH 设置 → Agent-Desk → 待推送卡 · Git 仓库** 填本地 Git 工作树根目录（留空关闭），或在手动启动命令添加 `--git-watch-dir "D:\Projects\my-repo"`。需要本机有支持 `--no-lazy-fetch` 的 Git。桥接只读所选目录当前分支与本地上游引用的差集，不扫描其他工作树，不检测未提交文件，不访问 GitHub，不执行 `fetch` 或 `push`。上游没更新时以本机所知为准；即使已分叉，也只数当前分支独有的提交。
 
 `git.push` 是独立的 USB 快照，例如 `{"t":"git.push","state":"ok","ahead":3,"repo":"my-repo","branch":"main"}`。`ahead` 为无符号 32 位整数，名称用有长度上限的可打印 ASCII（无法显示的字符替为 `?`），不传仓库完整路径、远程地址或提交信息。非 `ok` 只发 `t/state`：`no_upstream`（未配置）、`unknown`（读不到本地上游、detached、空仓库或查询失败）、`disabled`（未选仓库）。桥接约每 4.5 秒采样、每 2 秒发快照；板端独立处理，不依赖 DSH 心跳。启用此卡需要更新桥接及固件；使用设置界面时还需更新相应的 DSH bundle。
 
 ### 3.3 主页耳机遥测（Windows）
 
-`host.bridge` 自动从 Windows 已连接的蓝牙设备中选择耳机（不把仅配对当成已连接）。如有多副耳机或型号未被自动识别，可在启动桥接的 PowerShell 中设置 `$env:AGENT_BUDDY_HEADSET_NAME = 'Windows 显示的耳机名称'`，按完整名称匹配；由 DSH 托管时，在启动 DSH 的环境中设置并重启，使桥接继承该值。无需管理员权限或额外 Python 库。
+`host.bridge` 自动从 Windows 已连接的蓝牙设备中选择耳机（不把仅配对当成已连接）。如有多副耳机或型号未被自动识别，可在启动桥接的 PowerShell 中设置 `$env:AGENT_BUDDY_HEADSET_NAME = 'Windows 显示的耳机名称'`，按完整名称匹配；由 DSH 托管时，在启动 DSH 的环境中设置并重启，使桥接继承该值。无需管理员权限或额外 Python 库。耳机采样器启动时会在项目内创建独立的 `build-headset-*` 编译临时目录，退出后清理；项目只读时回退到 Windows 默认临时目录。若桥接日志出现 `Windows sampler stopped; retrying`，说明耳机采样器退出了，不代表开发板的 BLE 连接掉线。
 
 约每 1 秒发送 `{"t":"headset.conn","state":"connected"}`（另有 `disconnected` / `unknown`），连接后约每 15 秒测电量 `{"t":"headset.battery","pct":76}`，每 100 ms 测选定耳机播放端点的峰值 `{"t":"headset.audio","level":4}`（0–7）。Windows 电量先读设备的 `System.Devices.BatteryLife`，该字段缺失时再尝试 Windows 蓝牙驱动在同一设备节点上提供的百分比。两路都缺值或播放端点无法匹配时，对应读数为 `null`，不会伪装成 0。只传状态、百分比与音量档，不传设备名、标识、原始音频或麦克风数据，也不依赖 DSH relay。可用 `python -m host.bridge --no-serial --diagnostics` 查看；如托管桥接已运行，应先停它，避免争用同一监听端口。
 
@@ -144,4 +144,50 @@ python -B -m host.probe_restart
 python -B -m host.probe_restart --port COM6
 ```
 
-[重启探针](<probe_restart.py>)真实启停两个独立的 `host.bridge` 进程，使用虚构的白名单 HTTP 事件核对完成计数、实例号和板端动画。指定串口时，探针独占 COM，原样转发桥接进程输出的业务 JSONL，同时读取板端数字记录。它不修改日用 DSH，也不代替拔插串口测试。验证后按[刷机说明](<../README.md#构建刷机与回放>)刷回正式版。
+[重启探针](<probe_restart.py>)真实启停两个独立的 `host.bridge` 进程，使用虚构的白名单 HTTP 事件核对完成计数、实例号和板端动画。指定串口时，探针独占 COM，原样转发桥接进程输出的业务 JSONL，同时读取板端数字记录。它不修改日用 DSH，也不代替拔插串口测试。验证后用默认固件刷回正式版。
+
+## 7. Windows BLE
+
+ESP32-S3 作为 BLE 外设，电脑通过 GATT 写入和 USB 一样的 UTF-8 JSONL。这里不是经典蓝牙串口：Windows 不会为它创建 COM 口。需要 Windows 10 22H2 或 Windows 11、支持 BLE 的蓝牙适配器和 Python 3.10+，不用配校园网或路由器。板端默认固件支持 USB 和 BLE；在电脑端按需选一种传输。
+
+### 7.1 编译和烧录默认固件
+
+在 ESP-IDF 5.5 环境中，从仓库根目录执行（把 `COM7` 换成板子的**烧录端口**），或用 VS Code ESP-IDF 扩展的 Build / Flash 按钮：
+
+```powershell
+idf.py -B build-agent-desk build
+idf.py -B build-agent-desk -p COM7 flash
+```
+
+以上命令和仓库的 VS Code 配置都使用 `build-agent-desk`，产物为 `ESP32_Agent_Desk.bin`；USB 和 BLE 不需要分别构建。工程改名或移动后请使用新的构建目录，不要复用含旧路径的 CMake 缓存。默认构建加载 [基础设置](<../sdkconfig.defaults>) 和 [BLE 预设](<../sdkconfig.ble>)；后者关闭 LVGL 的 IRAM 绘图加速，为 BLE 控制器腾出指令 RAM。旧工作区若仍有 USB-only 的本地 `sdkconfig`，需先迁移它，或把它移出工程作备份后重建，让 ESP-IDF 重新生成配置；重建后请重新应用所需的自定义项。不用在 `menuconfig` 中设置配对码。烧录后板子要保持供电，不必用 USB 传业务数据。
+
+### 7.2 找地址、配对并回放
+
+1. 换电脑时，先退出旧电脑上的 ESP32 Agent Desk 桥接；如果 Windows 还占着物理连接，就在旧电脑上断开板子。板子同一时间只接一个 BLE 客户端。
+2. 在板子上打开 **设置 → 连接 → 配对新电脑**。60 秒内到 **Windows 设置 → 蓝牙和设备 → 添加设备 → 蓝牙**，选择屏幕上的 `Agent Desk XXXX`，输入板子显示的六位配对码。超时后在板上重新开始。普通 GATT 外设没出现在添加列表时，可把 Windows 的「蓝牙设备发现」切到「高级」再试。桥接不会代为配对。
+3. 在项目根目录安装 BLE 依赖并查地址。默认 UART0 启动日志会打印 `Agent Desk XXXX [AA:BB:CC:DD:EE:FF]`；也可用下面的扫描命令找正在广播 ESP32 Agent Desk BLE 服务的板子。如果 Windows 配对后暂时占着连接，等它释放后再扫描；有多块板时，按屏幕名称核对。
+
+   ```powershell
+   python -m pip install -r host/requirements-ble.txt
+   python -c "import asyncio; from bleak import BleakScanner; from host.ble_transport import SERVICE_UUID; print(asyncio.run(BleakScanner.find_device_by_filter(lambda _, adv: SERVICE_UUID in adv.service_uuids, timeout=8)))"
+   ```
+
+4. 确保没有其他桥接或回放在往板子发数据，把下面的地址替换成你查到的地址。`lifecycle` 检查鲸娘和页面能否跟随虚构状态，`link` 检查无数据、离线与恢复；还可重启板子，观察桥接能否连回。
+
+   ```powershell
+   $addr = 'AA:BB:CC:DD:EE:FF'
+   python -m host.replay --ble $addr --scenario lifecycle
+   python -m host.replay --ble $addr --scenario link
+   ```
+
+已配对的电脑平时重连不需要打开配对窗口。在板端 **设置 → 连接** 向上滑动，可在「配对清单」查看板子保存的 BLE 地址和已用名额；列表是已保存的配对，不代表电脑当前在线，也不显示 Windows 电脑名。板子最多保存 3 条配对记录，满了不会自动顶掉旧记录。板上的 **清除配对 → 确认清除** 会移除板上保存的所有蓝牙配对，不会重置亮度、卡片等其他设置。清除后，在 Windows 中也移除之前配对的设备条目，再从板上的「配对新电脑」重新开始。
+
+蓝牙改名不改变板子的地址或配对数据。Windows 或旧版 DSH 扫描面板可能仍显示旧名称；按地址核对即可，不用为了改名先清除配对。
+
+连上后，板端要求认证加密的写入才能接收业务数据；仅在 Windows 配对不会切走 USB。BLE 桥接握手成功后接管输入，正常关闭或 BLE 断连后释放给 USB；重新连接从完整行开始，不接着发送断线前的半行。使用 `--ble` 时不要同时给同一块板跑 USB 桥接，它们不是两路合并，也不是双发热备。
+
+### 7.3 接入真实数据
+
+推荐用 **DSH 设置 → Agent-Desk → 连接方式 → 蓝牙 (BLE)**。使用已安装 BLE 依赖的 Python，点击「扫描设备」并选中板子（也可手输地址），开启「启用桥接」并保存。具体见 [插件设置](<dsh-relay/README.md#settings-page>)。换电脑仍要在 Windows 配对一次；插件不读取 PIN。
+
+也可手动运行 `python -m host.bridge --ble $addr`。先关闭插件托管的桥接，避免两份进程争用 `127.0.0.1:8765`；关闭托管不会停止 relay。手动桥接不依赖 DSH 就能发心跳和可用的 PC 遥测，但要显示真实 DSH 状态，仍需 Agent-Desk 插件提供事件和 `host_status`。

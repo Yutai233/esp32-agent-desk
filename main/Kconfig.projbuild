@@ -1,4 +1,4 @@
-menu "Agent Buddy M2"
+menu "ESP32 Agent Desk"
 
 config BUDDY_DEMO_SOURCE
     bool "Use board-local demo instead of USB data"
@@ -6,6 +6,20 @@ config BUDDY_DEMO_SOURCE
     help
         Boot with the labelled, scripted demonstration. Production builds
         leave this off: absence of USB data remains offline, never demo.
+
+config BUDDY_BRIDGE_BLE
+    bool "Enable the BLE desktop bridge (NimBLE)"
+    depends on !BUDDY_DEMO_SOURCE && !BUDDY_BOARD_CHECK
+    depends on BT_NIMBLE_ENABLED && BT_CONTROLLER_ENABLED && BT_NIMBLE_GATT_SERVER && BT_NIMBLE_GAP_SERVICE
+    depends on BT_NIMBLE_NVS_PERSIST && BT_NIMBLE_SECURITY_ENABLE && BT_NIMBLE_SM_SC && BT_NIMBLE_SM_SC_ONLY = 1
+    depends on BT_NIMBLE_MAX_CONNECTIONS = 1 && !BT_NIMBLE_ROLE_CENTRAL && !BT_NIMBLE_STATIC_PASSKEY
+    depends on !BT_NIMBLE_HANDLE_REPEAT_PAIRING_DELETION && !BT_NIMBLE_SMP_REMOVE_BOND_ON_PAIR_FAIL_AS_PRPH
+    depends on !BT_NIMBLE_SMP_UNBOND_ON_KEY_MISSING && !BT_NIMBLE_SMP_ID_RESET
+    default n
+    help
+        Add the authenticated BLE input alongside USB. Start pairing from
+        Settings to show a temporary passkey. USB is available when no
+        authenticated BLE client has claimed the input stream.
 
 config BUDDY_BRIDGE_RX_DIAGNOSTICS
     bool "Log USB receive health on UART0"

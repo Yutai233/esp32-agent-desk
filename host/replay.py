@@ -1,14 +1,15 @@
-"""Replay fictional Agent Buddy USB frames without DSH or profile changes."""
+"""Replay fictional ESP32 Agent Desk frames without DSH or profile changes."""
 
 from __future__ import annotations
 
 import argparse
 import math
 import secrets
+import sys
 import time
 
 from .model import MAX_UINT32, Snapshot
-from .transport import PING_INTERVAL, STATE_INTERVAL, add_output_options, make_sink, ping_frame, state_frame
+from .transport import PING_INTERVAL, STATE_INTERVAL, add_output_options, make_sink, ping_frame, state_frame, wait_for_link
 
 
 def scene(state, label, tool="", sessions=0, *, duration=2, complete=False):
@@ -79,6 +80,9 @@ def main(argv=None):
     phases = {"lifecycle": LIFECYCLE, "link": LINK, "all": LINK + LIFECYCLE}
     sink = make_sink(args, parser)
     try:
+        if args.ble and not wait_for_link(sink):
+            print("Could not open the selected BLE device.", file=sys.stderr)
+            return 1
         replay(sink, phases[args.scenario], args.speed)
     except (KeyboardInterrupt, BrokenPipeError):
         return 0

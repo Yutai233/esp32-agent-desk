@@ -21,7 +21,7 @@ export function startMetrics(ctx, relay, send, enabled) {
     timer.unref()
     sendStatus()
     return () => clearInterval(timer)
-  }, 'publish Agent Buddy readiness')
+  }, 'publish ESP32 Agent Desk readiness')
   if (!enabled) return
 
   function poll(scope, period, read, store) {
@@ -48,7 +48,7 @@ export function startMetrics(ctx, relay, send, enabled) {
         clearInterval(timer)
         store(null)
       }
-    }, 'sample Agent Buddy metrics')
+    }, 'sample ESP32 Agent Desk metrics')
   }
 
   ctx.inject(['sessionQuery', 'sessionPersistence'], scope => {

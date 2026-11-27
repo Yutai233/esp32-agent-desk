@@ -1,1 +1,1 @@
-{"meta":{"title":"Agent Buddy 桥接","description":"在设置里开关本机屏幕桥接：转发 DSH 活动状态，并启动、停止串口桥接进程。不发送提示词、工具参数、回答或路径。"}}
+{"meta":{"title":"Agent-Desk","description":"通过 USB 或 Windows 蓝牙 (BLE)，将 DSH 活动状态发送到 ESP32 屏幕。在「设置 → Agent-Desk」选择连接方式、启动或停止桥接。不发送提示词、工具参数、回答或文件路径。"}}

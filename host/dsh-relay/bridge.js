@@ -1,5 +1,5 @@
 /**
- * Agent Buddy bridge supervisor.
+ * ESP32 Agent Desk bridge supervisor.
  *
  * The relay half of this bundle posts sanitized activity to a loopback port owned
  * by the Python bridge (`host/bridge.py`). This module owns that bridge process:
@@ -27,6 +27,12 @@ const SCAN_TIMEOUT_MS = 8000
 const MAX_LOG_LINE = 300
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/
 const COM_PORT = /^(?:COM\d{1,3}|\/dev\/tty[A-Za-z0-9._-]{1,60})$/i
+const BLE_ADDRESS = /^(?:[\da-f]{2}:){5}[\da-f]{2}$/i
+const TRANSPORTS = new Set(['none', 'usb', 'ble'])
+const transportOf = config => TRANSPORTS.has(config.transport) ? config.transport : config.comPort ? 'usb' : 'none'
+// Windows 10 22H2 (19045) and Windows 11 use the tested WinRT GATT path.
+const BLE_SUPPORTED = process.platform === 'win32' && Number(os.release().split('.')[2]) >= 19045
+const BLE_PLATFORM_HINT = 'Agent-Desk 蓝牙桥接需要 Windows 10 22H2 或 Windows 11'
 
 const fail = message => Object.assign(new Error(message), { code: 'invalid' })
 
@@ -47,7 +53,9 @@ export function defaultConfigPath() {
 export function defaultConfig() {
   return {
     enabled: false,
+    transport: 'none',
     comPort: '',
+    bleAddress: '',
     python: 'python',
     projectDir: defaultProjectDir(),
     diagnostics: false,
@@ -56,6 +64,14 @@ export function defaultConfig() {
 }
 
 const unquote = value => value.replace(/^"(.*)"$/, '$1').trim()
+
+function normalizePython(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) throw fail('Python 命令不能为空')
+  const value = unquote(raw)
+  if (!value || value.length > 260 || CONTROL_CHARS.test(value)) throw fail('Python 命令不合法')
+  if (value.includes('"')) throw fail('Python 路径里不要带引号')
+  return value
+}
 
 function normalizeGitWatchDir(raw) {
   if (typeof raw !== 'string' || CONTROL_CHARS.test(raw)) throw fail('Git 仓库目录不合法')
@@ -89,6 +105,10 @@ export function readConfig(file = defaultConfigPath()) {
   if (typeof parsed.enabled === 'boolean') base.enabled = parsed.enabled
   if (typeof parsed.diagnostics === 'boolean') base.diagnostics = parsed.diagnostics
   if (typeof parsed.comPort === 'string' && COM_PORT.test(parsed.comPort.trim())) base.comPort = parsed.comPort.trim()
+  base.transport = transportOf({ transport: parsed.transport, comPort: base.comPort })
+  if (typeof parsed.bleAddress === 'string' && BLE_ADDRESS.test(parsed.bleAddress.trim())) {
+    base.bleAddress = parsed.bleAddress.trim().toUpperCase()
+  }
   if (typeof parsed.python === 'string' && parsed.python.trim()) base.python = unquote(parsed.python)
   if (typeof parsed.projectDir === 'string' && parsed.projectDir.trim()) base.projectDir = path.resolve(unquote(parsed.projectDir))
   if ('gitWatchDir' in parsed) {
@@ -101,7 +121,9 @@ export function writeConfig(config, file = defaultConfigPath()) {
   mkdirSync(path.dirname(file), { recursive: true })
   const body = `${JSON.stringify({
     enabled: config.enabled === true,
+    transport: transportOf(config),
     comPort: config.comPort || '',
+    bleAddress: config.bleAddress || '',
     python: config.python,
     projectDir: config.projectDir,
     diagnostics: config.diagnostics === true,
@@ -133,13 +155,20 @@ export function applyPatch(base, patch) {
     }
     next.comPort = value
   }
-  if ('python' in patch) {
-    if (typeof patch.python !== 'string' || !patch.python.trim()) throw fail('Python 命令不能为空')
-    const value = unquote(patch.python)
-    if (!value || value.length > 260 || CONTROL_CHARS.test(value)) throw fail('Python 命令不合法')
-    if (value.includes('"')) throw fail('Python 路径里不要带引号')
-    next.python = value
+  if ('transport' in patch) {
+    if (!TRANSPORTS.has(patch.transport)) throw fail('不支持的连接方式')
+    next.transport = patch.transport
+  } else if ('comPort' in patch && transportOf(base) !== 'ble') {
+    // An older client used an empty COM port to select HTTP-only mode.
+    next.transport = next.comPort ? 'usb' : 'none'
   }
+  if ('bleAddress' in patch) {
+    if (typeof patch.bleAddress !== 'string') throw fail('蓝牙地址必须是文本')
+    const value = patch.bleAddress.trim()
+    if (value && !BLE_ADDRESS.test(value)) throw fail('蓝牙地址不合法，格式如 AA:BB:CC:DD:EE:FF')
+    next.bleAddress = value.toUpperCase()
+  }
+  if ('python' in patch) next.python = normalizePython(patch.python)
   if ('projectDir' in patch) {
     if (typeof patch.projectDir !== 'string' || !patch.projectDir.trim()) throw fail('项目目录不能为空')
     const value = path.resolve(unquote(patch.projectDir))
@@ -148,21 +177,37 @@ export function applyPatch(base, patch) {
     next.projectDir = value
   }
   if ('gitWatchDir' in patch) next.gitWatchDir = normalizeGitWatchDir(patch.gitWatchDir)
+  if (next.enabled) validateOutput(next)
   return next
+}
+
+function validateOutput(config) {
+  switch (transportOf(config)) {
+    case 'usb':
+      if (!COM_PORT.test(config.comPort || '')) throw fail('请选择 USB 串口，或改为「仅本机接收」')
+      break
+    case 'ble':
+      if (!BLE_SUPPORTED) throw fail(BLE_PLATFORM_HINT)
+      if (!BLE_ADDRESS.test(config.bleAddress || '')) throw fail('请先选择或填写开发板的蓝牙地址')
+      break
+  }
 }
 
 /** Arguments for `python -m host.bridge`; exported so tests can assert the exact shape. */
 export function bridgeArgs(config, port = LISTEN_PORT) {
   const args = ['-m', 'host.bridge', '--listen-port', String(port), '--stop-on-stdin-eof']
-  if (config.comPort) args.push('--port', config.comPort)
-  else args.push('--no-serial')
+  switch (transportOf(config)) {
+    case 'usb': args.push('--port', config.comPort); break
+    case 'ble': args.push('--ble', config.bleAddress, '--report-ble-status'); break
+    default: args.push('--no-serial')
+  }
   if (config.diagnostics) args.push('--diagnostics')
   if (config.gitWatchDir) args.push('--git-watch-dir', config.gitWatchDir)
   return args
 }
 
-function spawnKeyOf(config) {
-  return [config.python, config.projectDir, config.comPort, config.diagnostics ? '1' : '0', config.gitWatchDir || ''].join('\u0000')
+function spawnKeyOf(config, port) {
+  return JSON.stringify([config.python, config.projectDir, ...bridgeArgs(config, port)])
 }
 
 /** True when something already answers on the loopback port. */
@@ -228,6 +273,42 @@ export function scanPorts(python, timeoutMs = SCAN_TIMEOUT_MS) {
   })
 }
 
+export function scanBleDevices(config, timeoutMs = SCAN_TIMEOUT_MS) {
+  if (!BLE_SUPPORTED) return Promise.reject(new Error(BLE_PLATFORM_HINT))
+  return new Promise((resolve, reject) => {
+    execFile(config.python, ['-m', 'host.ble_scan'], {
+      cwd: config.projectDir, windowsHide: true, timeout: timeoutMs, maxBuffer: 16384,
+    }, (error, stdout) => {
+      if (error) {
+        const hint = error.killed ? '蓝牙扫描超时，请重试'
+          : error.code === 3 ? '当前 Python 未安装蓝牙依赖，请先安装 host/requirements-ble.txt'
+          : error.code === 4 ? BLE_PLATFORM_HINT
+          : error.code === 5 ? '扫描失败，请确认 Windows 蓝牙已开启，设备近在附近'
+          : error.code === 'ENOENT' ? '找不到 Python 或 项目目录，请检查设置'
+          : '蓝牙扫描无法运行，请检查 Python 和 项目目录'
+        reject(new Error(hint))
+        return
+      }
+      try {
+        const rows = JSON.parse(stdout)
+        if (!Array.isArray(rows) || rows.length > 16) throw new Error()
+        const seen = new Set()
+        const devices = []
+        for (const row of rows) {
+          if (!row || typeof row.address !== 'string' || !BLE_ADDRESS.test(row.address)) throw new Error()
+          const address = row.address.toUpperCase()
+          if (seen.has(address)) continue
+          seen.add(address)
+          devices.push({ address, name: `ESP32 Agent Desk ${address.slice(-5).replace(':', '')}` })
+        }
+        resolve(devices)
+      } catch {
+        reject(new Error('蓝牙扫描结果格式不正确'))
+      }
+    })
+  })
+}
+
 function readVersion() {
   try {
     return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || ''
@@ -243,7 +324,9 @@ function readVersion() {
 export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPath() } = {}) {
   let config = readConfig(file)
   let child = null
-  let spawnKey = null
+  let bleLink = null
+  let scanInFlight = null
+  let lifecycle = Promise.resolve()
   let phase = 'off' // off | starting | running | stopping | error
   let message = null
   let exitCode = null
@@ -271,33 +354,39 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
       port,
       configPath: file,
       version,
+      bleSupported: BLE_SUPPORTED,
+      bleLink,
     }
   }
 
   function wire(proc) {
-    const decoder = new StringDecoder('utf8')
-    let buffer = ''
-    const pump = chunk => {
-      buffer += decoder.write(chunk)
-      let index
-      while ((index = buffer.indexOf('\n')) >= 0) {
-        pushLog(buffer.slice(0, index))
-        buffer = buffer.slice(index + 1)
+    function streamLines(stream, isStderr) {
+      const decoder = new StringDecoder('utf8')
+      let buffer = ''
+      const line = text => {
+        const statusMatch = isStderr && /^AGENT_BUDDY_BLE_STATUS:(waiting|connected|retrying)\r?$/.exec(text)
+        if (statusMatch && child === proc && bleLink !== null) bleLink = statusMatch[1]
+        else pushLog(text)
       }
-      if (buffer.length > 2000) {
-        pushLog(buffer)
-        buffer = ''
-      }
+      stream.on('data', chunk => {
+        buffer += decoder.write(chunk)
+        let index
+        while ((index = buffer.indexOf('\n')) >= 0) {
+          line(buffer.slice(0, index))
+          buffer = buffer.slice(index + 1)
+        }
+        if (buffer.length > 2000) {
+          pushLog(buffer)
+          buffer = ''
+        }
+      })
+      stream.on('end', () => {
+        buffer += decoder.end()
+        if (buffer) line(buffer)
+      })
     }
-    proc.stdout.on('data', pump)
-    proc.stderr.on('data', pump)
-    proc.stdout.on('end', () => {
-      buffer += decoder.end()
-      if (buffer) {
-        pushLog(buffer)
-        buffer = ''
-      }
-    })
+    streamLines(proc.stdout, false)
+    streamLines(proc.stderr, true)
     if (proc.stdin) proc.stdin.on('error', () => {})
     proc.on('spawn', () => {
       if (child === proc) phase = 'running'
@@ -305,6 +394,7 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
     proc.on('error', error => {
       if (child !== proc) return
       child = null
+      bleLink = null
       stopping = false
       phase = 'error'
       message = describeSpawnError(error, config.python)
@@ -313,6 +403,7 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
     proc.on('exit', (code, signal) => {
       if (child !== proc) return
       child = null
+      bleLink = null
       exitCode = typeof code === 'number' ? code : null
       startedAt = null
       if (stopping) {
@@ -332,8 +423,11 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
   }
 
   async function start() {
-    if (disposed || child) return
-    if (await probePort(port)) {
+    if (disposed || child || !config.enabled) return
+    validateOutput(config)
+    const occupied = await probePort(port)
+    if (disposed) return
+    if (occupied) {
       phase = 'off'
       message = `127.0.0.1:${port} 已有进程在监听，可能是手动启动的桥接；请先关闭它`
       startedAt = null
@@ -357,8 +451,8 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
       startedAt = null
       return
     }
-    spawnKey = spawnKeyOf(config)
     child = proc
+    bleLink = transportOf(config) === 'ble' ? 'waiting' : null
     wire(proc)
   }
 
@@ -385,18 +479,15 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
           proc.kill('SIGKILL')
         } catch {}
         finish()
-      }, STOP_TIMEOUT_MS)
+      }, bleLink === null ? STOP_TIMEOUT_MS : 13000)
       proc.once('exit', finish)
-      try {
-        proc.kill()
-      } catch {
-        finish()
-      }
+      proc.once('error', finish)
       try {
         proc.stdin.end()
       } catch {}
     })
     if (child === proc) child = null
+    bleLink = null
     stopping = false
     phase = 'off'
     message = null
@@ -411,29 +502,33 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
     }
   }
 
-  async function save(patch) {
-    const next = applyPatch(config, patch)
-    writeConfig(next, file)
-    const previous = config
-    config = next
-    if (next.enabled) {
-      if (child && spawnKeyOf(previous) !== spawnKeyOf(next)) {
-        await stop()
-        await start()
-      } else if (!child) {
-        await start()
-      }
-    } else if (child || phase === 'starting') {
-      await stop()
-    }
-    return await state()
+  function enqueue(operation) {
+    const result = lifecycle.then(operation)
+    lifecycle = result.catch(() => {})
+    return result
   }
 
-  async function restart() {
-    if (!config.enabled) throw fail('桥接当前未启用，请先打开「启用」并保存')
-    await stop()
-    await start()
-    return await state()
+  function save(patch) {
+    return enqueue(async () => {
+      if (disposed) throw fail('桥接插件已停止')
+      const next = applyPatch(config, patch)
+      if (next.enabled) validateOutput(next)
+      writeConfig(next, file)
+      const previous = config
+      if (!next.enabled || (child && spawnKeyOf(previous, port) !== spawnKeyOf(next, port))) await stop()
+      config = next
+      if (next.enabled && !child) await start()
+      return state()
+    })
+  }
+
+  function restart() {
+    return enqueue(async () => {
+      if (!config.enabled || disposed) throw fail('桥接当前未启用，请先打开「启用」并保存')
+      await stop()
+      await start()
+      return state()
+    })
   }
 
   /** Port enumeration never rejects: the page renders the error inline. */
@@ -445,20 +540,33 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
     }
   }
 
-  async function startIfEnabled() {
-    if (!config.enabled || disposed) return
-    try {
-      await start()
-    } catch (error) {
-      phase = 'error'
-      message = String((error && error.message) || error)
-      pushLog(`启动失败：${message}`)
-    }
+  function bleDevices(patch = {}) {
+    const python = 'python' in patch ? normalizePython(patch.python) : config.python
+    if (scanInFlight) return scanInFlight.python === python ? scanInFlight.result
+      : Promise.resolve({ devices: [], error: '已有一次蓝牙扫描在运行，请稍后重试' })
+    const result = scanBleDevices({ ...config, python })
+      .then(devices => ({ devices, error: null }), error => ({ devices: [], error: error.message }))
+      .finally(() => { scanInFlight = null })
+    scanInFlight = { python, result }
+    return result
+  }
+
+  function startIfEnabled() {
+    return enqueue(async () => {
+      if (!config.enabled || disposed) return
+      try {
+        await start()
+      } catch (error) {
+        phase = 'error'
+        message = String((error && error.message) || error)
+        pushLog(`启动失败：${message}`)
+      }
+    })
   }
 
   function dispose() {
     disposed = true
-    void stop()
+    void enqueue(stop)
   }
 
   return {
@@ -468,6 +576,7 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
     save,
     restart,
     ports,
+    bleDevices,
     startIfEnabled,
     dispose,
     status,

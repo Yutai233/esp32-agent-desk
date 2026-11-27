@@ -1,6 +1,6 @@
 # ESP32 Agent Desk
 
-一个基于 ESP32-S3 的桌面 Agent 工位助手。通过小鲸娘的状态变化反应 Agent 的状态，屏幕可同时显示 DSH 用量、电脑状态和 Git 待推送、Token用量和账户余额。**Agent 在电脑上运行**，搭配Dsh插件，通过 USB 接收并展示状态。
+一个基于 ESP32-S3 的桌面 Agent 工位助手。小鲸娘映射 Agent 状态，屏幕还能显示电脑状态、Git 待推送、Token 用量和账户余额。**Agent 在电脑上运行**，ESP32 的默认固件同时支持 USB 和 [Windows BLE](<host/README.md#7-windows-ble>)，不需要把板子接入 Wi‑Fi。
 
 目标板为 **Waveshare ESP32-S3-Touch-AMOLED-2.16**（480×480 CO5300 QSPI、CST9220/CST9217 触摸、16 MB Flash / 8 MB PSRAM）。
 
@@ -18,7 +18,7 @@
 
 ## 现在能做什么
 
-- 正常固件通过 USB Serial/JTAG 接收数据；目前有工位、DSH详情、设备状态三个Pages。
+- 默认固件同时支持 USB Serial/JTAG 和 [Windows BLE](<host/README.md#7-windows-ble>)。用 ESP-IDF 正常 Build / Flash 就行，不必切换构建目录。两种传输共用同一套界面；板端「设置 → 连接」显示当前数据通道和蓝牙名 `Agent Desk XXXX`，下滑可查看已保存配对；也可限时配对新电脑或确认清除配对。
 - 工位主页左侧是鲸娘，根据用户设备和Deepseek Harness的不同状态映射不同的鲸娘状态：例如蓝牙耳机播放→音乐鲸娘、GPU温度过高→swim鲸娘和图中的思考中→thinking鲸娘。
 - 工位主页右侧默认依次是电脑状态、耳机、待推送等三个卡片，可在设置里替换或调整顺序，可调整项如**下文所示**。
 
@@ -31,15 +31,15 @@
 
 - **蓝牙耳机卡**：主页耳机卡在默认布局位于右侧第二槽。已连接时左边显示带双耳柄图标的电量环
 
-- **待推送卡**：选定的本地仓库当前分支有待推提交时，显示「待推送」、仓库名、分支和数量。在使用新版 bundle 的 **DSH 设置 → Agent Buddy → 待推送卡 · Git 仓库** 填写本地 Git 工作树的根目录；留空或待推为 0 时恢复原空槽。
+- **待推送卡**：选定的本地仓库当前分支有待推提交时，显示「待推送」、仓库名、分支和数量。在使用新版 bundle 的 **DSH 设置 → Agent-Desk → 待推送卡 · Git 仓库** 填写本地 Git 工作树的根目录；留空或待推为 0 时恢复原空槽。
 
 - **Token用量卡**：大字显示今日token，下方是7日Token用量柱状图。
 
 - **账户余额卡**：大字号是账户余额，下方是余额变化曲线图。
 
-## 接入 DSH：Agent Buddy 插件
+## 接入 DSH：Agent-Desk 插件
 
-要在实机上显示真实的 DSH 状态，请安装仓库自带的 [Agent Buddy bundle](<host/dsh-relay/README.md>)。插件在 DSH 设置中启动和管理本机 Python 桥接，再通过 USB 把状态发给 ESP32。它不转发提示词或回复。只看桌面预览不用装插件。
+要在实机上显示真实的 DSH 状态，请安装仓库自带的 [Agent-Desk 插件](<host/dsh-relay/README.md>)。插件在 DSH 设置中启动和管理本机 Python 桥接，再通过 USB 或 BLE 把状态发给 ESP32。它不转发提示词或回复。只看桌面预览不用装插件。
 
 1. 下载或克隆**完整仓库**，不要只下载插件目录。准备 Python 3.10+。连接已烧录固件的 ESP32；使用实际串口时，在仓库根目录运行 `python -m pip install -r host/requirements.txt`。如果在设置中指定了其他 Python，请用同一个解释器安装依赖。
 2. 当前 bundle 支持 **DSH `0.2.2-rc.5`**。用与目标 DSH 相同安装及 `DSH_HOME` 的 `dsh` CLI，在仓库根目录执行（把 `$profile` 的值改成实际使用的 profile 名称）：
@@ -50,20 +50,26 @@
    dsh plugin --profile $profile add "file:$bundle"
    ```
 
-3. 重启 DSH，打开 **设置 → Agent Buddy**，用「检测串口」找到板子的 COM 口，打开「启用桥接」并保存。串口留空时只接收事件，不写入设备。不要同时运行另一个 Python 桥接；两者默认使用同一个本机端口。
+3. 重启 DSH，打开 **设置 → Agent-Desk**。使用 USB 时，用「检测串口」找到板子的 COM 口，打开「启用桥接」并保存。串口留空时只接收事件，不写入设备。不要同时运行另一个 Python 桥接；两者默认使用同一个本机端口。
 
-<img src="docs/screenshots/dsh-agent-buddy-settings.png" width="560" alt="DSH 的 Agent Buddy 设置页，显示桥接状态、串口、Git 仓库、诊断日志和 Python 命令">
+### Windows 蓝牙配对
 
-更多安装、卸载和排障步骤见 [主机桥接指南](<host/README.md>)。
+先给已烧录默认固件的 ESP32 供电，并打开电脑的蓝牙。
+
+1. **板子上**：进入 **设置 → 连接 → 配对新电脑**，屏幕会显示设备名和六位配对码。
+2. **电脑上**：在 60 秒内打开 **Windows 设置 → 蓝牙和设备 → 添加设备 → 蓝牙**，选中屏幕上对应的 `Agent Desk XXXX`，输入板子显示的配对码。超时就在板上重新开启配对。
+3. **DSH 里**：先在仓库根目录用桥接所用的 Python 运行 `python -m pip install -r host/requirements-ble.txt`。再到 **设置 → Agent-Desk → 连接方式** 选「蓝牙 (BLE)」，点「扫描设备」选中板子，开启「启用桥接」并保存。回到板上的「设置 → 连接」可查看当前通道是否为 BLE。
+
+找不到设备？先在 Windows 把「蓝牙设备发现」设为「高级」再试。更多排查步骤见 [Windows BLE 指南](<host/README.md#7-windows-ble>)。
 
 
 ## 模块边界
 
 | 模块 | 职责 |
 | --- | --- |
-| [DSH 接入及 PC 桥接](<host/README.md>) | 原生事件适配 → 状态聚合 → 串口输出。虚构重放与真实接入共用输出层。 |
+| [DSH 接入及 PC 桥接](<host/README.md>) | 原生事件适配 → 状态聚合 → USB 或 BLE 输出。虚构回放与真实接入共用输出层。 |
 | [启动入口](<main/main.c>) | 初始化设备、接入和 UI；固件仍是单个 ESP-IDF 组件。 |
-| [数据接入](<main/bridge/>) | USB RX 按行解析、记录单调到达时间，向 16 帧 FIFO 非阻塞投递；Git 只保留最新独立快照，演示输入不依赖 USB。 |
+| [数据接入](<main/bridge/>) | USB 和 BLE 共用一个按行解析器，向 16 帧 FIFO 非阻塞投递；Git 只保留最新独立快照。 |
 | [状态模型](<main/model/>) | DSH 链路、状态有效期与 `bi/dn` 边沿；PC 读数有效期和温度滞回。 |
 | [UI 控制器](<main/ui/ui.c>) | 每 50ms 顺序处理最多 8 帧，只渲染当前页一次。 |
 | [页面](<main/ui/pages/>) / [共用控件](<main/ui/widgets/>) / [字体](<main/ui/fonts/>) / [鲸娘](<main/ui/whale/>) | 页面持有布局与交互；共用控件负责绘制。鲸娘播放器、画布与资源独立，不依赖 USB 或 DSH 配置；实板画布只在初始化时分配一次 PSRAM，LCD 传输继续用内部 DMA 条带。 |
@@ -84,7 +90,6 @@ UI灵感来源：https://github.com/bruc3van/agent-buddy-esp32
 
 ## 未来方向
 
-- 使用蓝牙等无线连接而非串口。
 - 开发更多的使用功能，作为实际工作中的真实有效的工位助手。
 
 ## 许可

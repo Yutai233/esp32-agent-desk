@@ -1,5 +1,5 @@
 /**
- * Client-facing RPC for the Agent Buddy bridge settings page.
+ * Client-facing RPC for the ESP32 Agent Desk bridge settings page.
  *
  * The settings page is a browser half, so its only channel to the plugin is the
  * connection RPC. Every operation is a POST under `/api/agent-buddy/`, admitted
@@ -7,7 +7,7 @@
  * envelope (the same contract the bundled daily-report plugin uses).
  */
 const API = 'agent-buddy/'
-const METHODS = ['state', 'save', 'restart', 'ports']
+const METHODS = ['state', 'save', 'restart', 'ports', 'ble-devices']
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -25,6 +25,8 @@ async function dispatch(service, method, payload) {
       return service.restart()
     case 'ports':
       return service.ports()
+    case 'ble-devices':
+      return service.bleDevices(payload)
     default:
       throw Object.assign(new Error(`unknown method: ${method}`), { code: 'unknown-method' })
   }
@@ -66,7 +68,7 @@ function makeHandler(connection, service, method) {
 }
 
 /**
- * Register the four bridge routes on the plugin scope. Returns false when this
+ * Register the bridge routes on the plugin scope. Returns false when this
  * deployment has no connection service (e.g. a headless host), so the relay half
  * keeps working without the settings page.
  */
@@ -88,6 +90,6 @@ export function installBridgeApi(scope, service) {
         remove()
       } catch {}
     }
-  }, 'close Agent Buddy bridge API')
+  }, 'close ESP32 Agent Desk bridge API')
   return true
 }

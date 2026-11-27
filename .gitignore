@@ -2,5 +2,6 @@
 /managed_components/
 /sdkconfig
 /sdkconfig.old
+/sdkconfig.ble.local*
 /preview-source.local.txt
 __pycache__/

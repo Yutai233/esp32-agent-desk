@@ -1,4 +1,4 @@
-// Agent Buddy bridge — Settings section for the browser half.
+// Agent-Desk bridge — Settings section for the browser half.
 //
 // This file is bundled by client/build.mjs into the lazy CommonJS factory that
 // DSH's client module loader expects. It must not import Harness client packages
@@ -18,6 +18,7 @@ function makeStore(connection) {
   let timer = null;
   let alive = true;
   let inflight = false;
+  let revision = 0;
 
   const publish = (patch) => { snap = { ...snap, ...patch }; for (const fn of listeners) fn(); };
 
@@ -28,13 +29,14 @@ function makeStore(connection) {
   }
 
   async function refresh() {
-    if (inflight || !alive) return;
+    if (inflight || !alive || snap.busy) return;
+    const requestRevision = revision;
     inflight = true;
     try {
       const data = await call('state');
-      if (alive) publish({ data, error: null, phase: 'ready' });
+      if (alive && requestRevision === revision) publish({ data, error: null, phase: 'ready' });
     } catch (e) {
-      if (alive) publish({ phase: snap.data ? 'ready' : 'error', error: String(e.message || e) });
+      if (alive && requestRevision === revision) publish({ phase: snap.data ? 'ready' : 'error', error: String(e.message || e) });
     } finally {
       inflight = false;
     }
@@ -53,6 +55,7 @@ function makeStore(connection) {
     stop() { alive = false; clearTimeout(timer); },
     refresh,
     async save(patch) {
+      revision += 1;
       publish({ busy: true });
       try {
         const data = await call('save', patch);
@@ -61,6 +64,7 @@ function makeStore(connection) {
       } catch (e) { publish({ busy: false }); throw e; }
     },
     async restart() {
+      revision += 1;
       publish({ busy: true });
       try {
         const data = await call('restart');
@@ -69,6 +73,7 @@ function makeStore(connection) {
       } catch (e) { publish({ busy: false }); throw e; }
     },
     async ports() { return await call('ports'); },
+    async bleDevices(python) { return await call('ble-devices', { python }); },
   };
 }
 
@@ -124,6 +129,8 @@ function BridgeSection({ store }) {
   const [message, setMessage] = useState(null);
   const [ports, setPorts] = useState(null);
   const [portsError, setPortsError] = useState(null);
+  const [bleScan, setBleScan] = useState(null);
+  const [scanning, setScanning] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const logRef = useRef(null);
 
@@ -141,8 +148,10 @@ function BridgeSection({ store }) {
   }, [logText, logOpen]);
 
   const enabled = draft ? !!draft.enabled : !!(config && config.enabled);
-  const pill = phaseInfo(status, enabled);
-  const pending = busy || !!snap.busy;
+  const output = (draft || config || {}).transport || (config && config.comPort ? 'usb' : 'none');
+  const pill = snap.busy ? { tone: 'busy', text: '正在应用…' }
+    : snap.error && data ? { tone: 'warn', text: '状态已过期' } : phaseInfo(status, !!(config && config.enabled));
+  const pending = busy || scanning || !!snap.busy;
 
   function update(key, value) {
     setDraft((prev) => ({ ...(prev || config || {}), [key]: value }));
@@ -157,7 +166,9 @@ function BridgeSection({ store }) {
     try {
       await store.save({
         enabled: !!draft.enabled,
+        transport: output,
         comPort: draft.comPort || '',
+        bleAddress: draft.bleAddress || '',
         python: draft.python,
         diagnostics: !!draft.diagnostics,
         gitWatchDir: draft.gitWatchDir || '',
@@ -200,9 +211,23 @@ function BridgeSection({ store }) {
     }
   }
 
+  async function detectBluetooth() {
+    if (pending) return;
+    setScanning(true);
+    setBleScan(null);
+    try {
+      const found = await store.bleDevices(draft?.python ?? config.python);
+      setBleScan({ devices: Array.isArray(found?.devices) ? found.devices : [], error: found?.error || null });
+    } catch (e) {
+      setBleScan({ devices: [], error: String(e.message || e) });
+    } finally {
+      setScanning(false);
+    }
+  }
+
   const header = h('header', { className: 'abb-head' },
     h('div', { className: 'abb-heading' },
-      h('h2', { className: 'abb-title' }, 'Agent Buddy 桥接'),
+      h('h2', { className: 'abb-title' }, 'Agent-Desk 桥接'),
       h('p', { className: 'abb-desc' }, '由插件启动本机的 Python 桥接进程：DSH 活动经它写入 ESP32 屏幕，进程随 DSH 一起结束。')),
     h('span', { className: 'abb-pill abb-pill--' + pill.tone }, h('i', { className: 'abb-dot' }), pill.text));
 
@@ -219,15 +244,26 @@ function BridgeSection({ store }) {
     h('span', { className: 'abb-cell__label' }, label),
     h('b', { className: 'abb-cell__value' }, value));
 
-  const portValue = config && config.comPort ? config.comPort : '不写串口（只发事件）';
+  const savedOutput = config.transport || (config.comPort ? 'usb' : 'none');
+  const linkText = { waiting: '等待设备…', connected: '已连接', retrying: '未连接，正在重试…' };
+  const outputValue = savedOutput === 'ble' ? '蓝牙 (BLE)' : savedOutput === 'usb' ? (config.comPort || 'USB 串口') : '仅本机接收';
+  const bleSupported = status?.bleSupported === true;
+  const linkStatus = snap.busy ? '正在应用…' : snap.error ? '状态已过期'
+    : (linkText[status?.bleLink] || '未连接');
+  const retryHint = !snap.busy && !snap.error && savedOutput === 'ble' && status?.bleLink === 'retrying';
+  const externalHint = status?.external && config.enabled && status.phase === 'off'
+    ? '先关闭命令行里手动启动的桥接，再点「重启桥接」。' : null;
   return h('section', { className: 'abb' },
     header,
 
     h('div', { className: 'abb-grid' },
       cell('桥接进程', status && status.pid ? 'PID ' + status.pid : pill.text),
       cell('监听地址', status ? '127.0.0.1:' + status.port : '—'),
-      cell('串口', portValue),
-      cell('运行时长', status && status.startedAt ? elapsed(status.startedAt) : '—')),
+      cell('已保存的连接方式', outputValue),
+      cell(savedOutput === 'ble' ? '蓝牙链路' : '运行时长', savedOutput === 'ble'
+        ? linkStatus : (status?.startedAt ? elapsed(status.startedAt) : '—'))),
+    retryHint ? h('div', { className: 'abb-alert abb-alert--warn' },
+      '确认开发板已上电、Windows 已配对、地址正确，且没有其他电脑或桥接正在连接。') : null,
 
     h('div', { className: 'abb-form' },
       h(Field, {
@@ -236,25 +272,57 @@ function BridgeSection({ store }) {
         control: h(Switch, { checked: enabled, disabled: pending, onChange: (v) => update('enabled', v), label: '启用桥接' }),
       }),
       h(Field, {
+        label: '连接方式',
+        hint: 'USB 和蓝牙一次只使用一种；仅本机接收时不会向屏幕发送数据。',
+        control: h('select', { className: 'abb-input', value: output, disabled: pending,
+          'aria-label': '连接方式', onChange: (e) => update('transport', e.target.value) },
+          h('option', { value: 'none' }, '仅本机接收'),
+          h('option', { value: 'usb' }, 'USB 串口'),
+          h('option', { value: 'ble', disabled: !bleSupported && output !== 'ble' },
+            bleSupported ? '蓝牙 (BLE)' : '蓝牙 (需 Windows 10 22H2 或 11)')),
+      }),
+      output === 'ble' ? h(Field, {
+        label: '蓝牙设备',
+        hintId: 'abb-ble-hint',
+        hint: '新电脑请先在 Windows「设置 → 蓝牙和设备 → 添加设备」配对。PIN 只在 Windows 输入。设备需要支持 BLE 的固件。',
+        control: h('div', { className: 'abb-inline' },
+          h('input', { className: 'abb-input', value: draft?.bleAddress || '', placeholder: 'AA:BB:CC:DD:EE:FF',
+            maxLength: 17, spellCheck: false, autoComplete: 'off', disabled: pending,
+            'aria-label': '开发板蓝牙地址', 'aria-describedby': 'abb-ble-hint',
+            onChange: (e) => update('bleAddress', e.target.value) }),
+          h('button', { type: 'button', className: 'abb-btn', disabled: pending || !bleSupported,
+            onClick: detectBluetooth }, scanning ? '扫描中…' : '扫描设备')),
+        extra: h('div', { className: 'abb-portlist', 'aria-live': 'polite' },
+          h('div', { className: 'abb-hint' }, '扫描使用下方填写的 Python，不会保存设置。缺少依赖时，在项目目录用该 Python 运行 -m pip install -r host/requirements-ble.txt。'),
+          bleScan?.error ? h('div', { className: 'abb-hint abb-hint--error' }, bleScan.error) : null,
+          bleScan && !bleScan.error && !bleScan.devices.length
+            ? h('div', { className: 'abb-hint' }, '未发现设备。确认开发板已上电且未被其他电脑或桥接连接；也可手动填写地址。') : null,
+          (bleScan?.devices || []).map((device) => h('button', { key: device.address, type: 'button', className: 'abb-chip',
+            disabled: pending, 'aria-pressed': (draft?.bleAddress || '').trim().toUpperCase() === device.address,
+            onClick: () => update('bleAddress', device.address) }, device.name,
+            h('span', { className: 'abb-chip__sub' }, device.address)))),
+      }) : null,
+      output === 'usb' ? h(Field, {
         label: '串口',
-        hint: '留空表示不写串口，只接收事件；填写后由桥接以 115200 波特率打开。',
+        hint: '桥接以 115200 波特率打开所选串口。',
         control: h('div', { className: 'abb-inline' },
           h('input', {
             className: 'abb-input', value: (draft && draft.comPort) || '', placeholder: '例如 COM7',
-            spellCheck: false, list: 'abb-port-list', autoComplete: 'off',
+            spellCheck: false, list: 'abb-port-list', autoComplete: 'off', disabled: pending,
+            'aria-label': 'USB 串口',
             onChange: (e) => update('comPort', e.target.value),
           }),
           h('button', { type: 'button', className: 'abb-btn', disabled: pending, onClick: detect }, '检测串口')),
-        extra: (ports && ports.length) || portsError
+        extra: ports !== null || portsError
           ? h('div', { className: 'abb-portlist' },
             portsError ? h('div', { className: 'abb-hint abb-hint--error' }, portsError) : null,
             (ports || []).map((p) => h('button', {
-              key: p.device, type: 'button', className: 'abb-chip',
+              key: p.device, type: 'button', className: 'abb-chip', disabled: pending,
               onClick: () => update('comPort', p.device),
             }, p.device, p.description ? h('span', { className: 'abb-chip__sub' }, p.description) : null)),
             !portsError && ports && !ports.length ? h('div', { className: 'abb-hint' }, '没有检测到串口设备') : null)
           : null,
-      }),
+      }) : null,
       h(Field, {
         label: '待推送卡 · Git 仓库',
         hint: '使用支持此卡的固件时，当前分支有待推送提交才会显示在屏幕首页第三槽。填本机仓库根目录的绝对路径，留空关闭。仅比较本地上游记录，不拉取、不推送。桥接已启用时，保存改动会自动重启桥接。',
@@ -268,7 +336,7 @@ function BridgeSection({ store }) {
       }),
       h(Field, {
         label: '诊断日志',
-        hint: '把桥接实际写出的串口帧打印到下方日志，排查协议时再打开。',
+        hint: '把桥接实际发送的帧打印到下方日志，排查协议时再打开。',
         control: h(Switch, { checked: !!(draft && draft.diagnostics), disabled: pending, onChange: (v) => update('diagnostics', v), label: '诊断日志' }),
       }),
       h(Field, {
@@ -287,12 +355,14 @@ function BridgeSection({ store }) {
     h('div', { className: 'abb-actions' },
       h('button', { type: 'button', className: 'abb-btn abb-btn--primary', disabled: pending || !dirty, onClick: submit },
         busy ? '处理中…' : (dirty ? '保存并应用' : '已保存')),
-      h('button', { type: 'button', className: 'abb-btn', disabled: pending || !enabled, onClick: restartBridge }, '重启桥接'),
+      h('button', { type: 'button', className: 'abb-btn', disabled: pending || dirty || !config.enabled, onClick: restartBridge }, '重启桥接'),
       dirty ? h('span', { className: 'abb-hint' }, '有未保存的修改') : null),
 
-    message ? h('div', { className: 'abb-alert abb-alert--' + message.kind }, message.text) : null,
-    status && status.message && status.message !== (message && message.text) ? h('div', { className: 'abb-alert abb-alert--warn' }, status.message) : null,
-    !message && snap.error ? h('div', { className: 'abb-alert abb-alert--error' }, '读取状态失败：' + snap.error) : null,
+    h('div', { role: 'status' }, message ? h('div', { className: 'abb-alert abb-alert--' + message.kind }, message.text) : null),
+    externalHint ? h('div', { className: 'abb-alert abb-alert--warn' }, externalHint)
+      : status?.message && status.message !== (message && message.text)
+        ? h('div', { className: 'abb-alert abb-alert--warn' }, status.message) : null,
+    snap.error ? h('div', { className: 'abb-alert abb-alert--error', role: 'alert' }, '读取状态失败：' + snap.error) : null,
 
     h('details', {
       className: 'abb-logbox', open: logOpen,
@@ -325,7 +395,7 @@ return {
     const slots = ctx.get('slots');
     const connection = ctx.get('connection');
     if (!slots || !connection || typeof connection.rpc?.call !== 'function') {
-      throw new Error('Agent Buddy 桥接插件需要 slots 与 connection 服务');
+      throw new Error('Agent-Desk 桥接插件需要 slots 与 connection 服务');
     }
     const store = makeStore(connection);
     if (!document.querySelector('style[data-plugin-css="' + CSS_ID + '"]')) {
@@ -338,7 +408,7 @@ return {
       });
     }
     slots.inject('settings.section', () => slots.register({
-      name: 'settings.section', id: 'agent-buddy-bridge', order: 46, label: 'Agent Buddy',
+      name: 'settings.section', id: 'agent-buddy-bridge', order: 46, label: 'Agent-Desk',
     }, () => h(BridgeSection, { store })));
     slots.inject('settings.section.icon', () => slots.register({
       name: 'settings.section.icon', id: 'agent-buddy-bridge',

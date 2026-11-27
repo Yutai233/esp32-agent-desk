@@ -4,6 +4,7 @@
 #include <string.h>
 #include "ui_nav.h"
 #include "whale/whale_player.h"
+#include "whale/whale_bubble_texts.h"
 #include "whale/whale_widget.h"
 #include "widgets/primitives.h"
 #include "widgets/detail_metrics.h"
@@ -14,6 +15,7 @@
 #define Color_HOME_SLOT_EDGE 0x2126  // 预留卡仅用弱边框
 #define HOME_TOP 44
 #define HOME_COL_W 108
+#define HOME_STATUS_CARD_H 32
 #define HOME_LEFT 8
 #define HOME_RIGHT 124
 #define WHALE_AREA_H 96
@@ -21,21 +23,41 @@
 #define WHALE_TOP_OFFSET (WHALE_AREA_H - UI_WHALE_H)
 #define IDLE_LOOPS_BEFORE_BONUS 3
 #define TOUCH_SLOP UI_PX(8)
+#define WHALE_BUBBLE_TTL_US (3 * INT64_C(1000000))
+
+enum { HOME_CARD_ARROW_X = 87, LINK_ICON_SIZE = 13 };
+#define Color_LINK_BLE_BLUE 0x03BF
+#define Color_LINK_BLE_WHITE 0xFFFF
+static const struct {
+    const char *label;
+    uint32_t color;
+    uint16_t rows[LINK_ICON_SIZE];
+} link_modes[] = {
+    [BUDDY_TRANSPORT_OFFLINE] = {"连接设置", Color_ACCENT, {0}},
+    [BUDDY_TRANSPORT_USB] = {"串口连接", Color_ACCENT, {0x0040, 0x00E0, 0x01F0, 0x0040, 0x0046, 0x0246, 0x0744,
+                                                       0x0244, 0x0248, 0x0150, 0x00E0, 0x0040, 0x00E0}},
+    [BUDDY_TRANSPORT_BLE] = {"蓝牙连接", Color_ACCENT, {0x0040, 0x0060, 0x0050, 0x0248, 0x0150, 0x00E0, 0x0040,
+                                                       0x00E0, 0x0150, 0x0248, 0x0050, 0x0060, 0x0040}},
+};
 
 static struct {
     ui_ds_header_t header;
     ui_ds_status_t status;
     ui_ds_toast_t toast;
     lv_obj_t *mark, *status_card;
+    lv_obj_t *link_card, *link_icon, *link_label, *link_arrow;
+    buddy_transport_t transport;
     lv_obj_t *cards[BUDDY_CARD_COUNT];
     ui_metric_card_t balance, tokens;
     whale_player_t player;
     whale_anim_id_t pending_poke;
+    int8_t bubble_index;
+    int64_t bubble_since_us;
     lv_point_t press_origin;
     int64_t idle_bonus_at_us;
     unsigned idle_bonus_count, thermal_bonus_count;
     pc_thermal_t thermal;
-    bool visible, touch_armed, done_edge, error_edge, pending_drag;
+    bool visible, touch_armed, done_edge, error_edge, pending_drag, bubble_pending, bubble_active;
 } home;
 
 void ui_home_set_cards(const uint8_t slots[BUDDY_HOME_SLOT_COUNT])
@@ -93,15 +115,78 @@ static void whale_touch(lv_event_t *event)
         if (point.x >= area.x1 && point.x <= area.x2 && point.y >= area.y1 && point.y <= area.y2) {
             const int32_t middle = area.x1 + lv_area_get_width(&area) / 2;
             home.pending_poke = home.press_origin.x < middle ? WHALE_ANIM_POKE_LEFT : WHALE_ANIM_POKE_RIGHT;
+            home.bubble_pending = true;
         }
         home.touch_armed = false;
     }
+}
+
+static void draw_link_icon(lv_event_t *event)
+{
+    const uint16_t *rows = link_modes[home.transport].rows;
+    const bool ble = home.transport == BUDDY_TRANSPORT_BLE;
+    const uint32_t color = ble ? Color_LINK_BLE_WHITE : link_modes[home.transport].color;
+    lv_area_t area;
+    lv_obj_get_coords(lv_event_get_target_obj(event), &area);
+    lv_layer_t *layer = lv_event_get_layer(event);
+    if (ble) {
+        /* A rounded blue badge behind the white Bluetooth rune. */
+        ui_draw_box(layer, &area, 0, 4, LINK_ICON_SIZE, 7, Color_LINK_BLE_BLUE);
+        for (int i = 0; i < 4; ++i) {
+            static const uint8_t inset[] = {4, 2, 1, 1};
+            const int x = inset[i];
+            ui_draw_box(layer, &area, x, i, LINK_ICON_SIZE - 2 * x, 1, Color_LINK_BLE_BLUE);
+            ui_draw_box(layer, &area, x, LINK_ICON_SIZE + 1 - i, LINK_ICON_SIZE - 2 * x, 1, Color_LINK_BLE_BLUE);
+        }
+    }
+    for (int y = 0; y < LINK_ICON_SIZE; ++y) {
+        int x = 0;
+        while (x < LINK_ICON_SIZE) {
+            if (!(rows[y] & (1u << (LINK_ICON_SIZE - 1 - x)))) { ++x; continue; }
+            const int start = x++;
+            while (x < LINK_ICON_SIZE && (rows[y] & (1u << (LINK_ICON_SIZE - 1 - x)))) ++x;
+            ui_draw_box(layer, &area, start, y + 1, x - start, 1, color);
+        }
+    }
+}
+
+static void update_link_card(void)
+{
+    const bool offline = home.transport == BUDDY_TRANSPORT_OFFLINE;
+    lv_obj_set_clickable(home.link_card, offline);
+    ui_visible(home.link_arrow, offline);
+    ui_visible(home.link_icon, !offline);
+    lv_obj_set_x(home.link_label, UI_PX(offline ? 8 : 22));
+    ui_text(home.link_label, link_modes[home.transport].label);
+    ui_text_color(home.link_label, link_modes[home.transport].color);
+    lv_obj_invalidate(home.link_icon);
+}
+
+static void create_link_card(lv_obj_t *page)
+{
+    home.link_card = ui_panel(page, HOME_LEFT, 188, HOME_COL_W, HOME_STATUS_CARD_H);
+    ui_nav_settings(home.link_card, UI_SETTINGS_SHORTCUT_CONNECTION, 0);
+    home.link_icon = ui_rect(home.link_card, 6, 8, LINK_ICON_SIZE, LINK_ICON_SIZE + 2, Color_CARD);
+    lv_obj_add_event_cb(home.link_icon, draw_link_icon, LV_EVENT_DRAW_MAIN_END, NULL);
+    home.link_label = ui_label(home.link_card, 8, 7, HOME_CARD_ARROW_X - 22, 16, LV_TEXT_ALIGN_LEFT,
+                               Color_ACCENT, "");
+    home.link_arrow = ui_label(home.link_card, HOME_CARD_ARROW_X, 6, 16, 16, LV_TEXT_ALIGN_CENTER,
+                               Color_ACCENT, ">");
+    update_link_card();
+}
+
+void ui_home_set_transport(buddy_transport_t transport)
+{
+    if (home.transport == transport) return;
+    home.transport = transport;
+    update_link_card();
 }
 
 void ui_home_create(lv_obj_t *page, bool demo)
 {
     memset(&home, 0, sizeof(home));
     home.visible = true;
+    home.bubble_index = -1;
     ui_home_cancel_touch();
     ui_ds_header_create(page, &home.header, UI_PAGE_HOME);
     const int desk_y = HOME_TOP + WHALE_AREA_H;
@@ -114,14 +199,12 @@ void ui_home_create(lv_obj_t *page, bool demo)
         
     ui_rect(page, HOME_LEFT, desk_y, HOME_COL_W, 1, Color_HOME_SLOT_EDGE);
 
-    home.status_card = ui_panel(page, HOME_LEFT, 148, HOME_COL_W, 32);
+    home.status_card = ui_panel(page, HOME_LEFT, 148, HOME_COL_W, HOME_STATUS_CARD_H);
     home.status = ui_ds_status_create(home.status_card, 8, 7, HOME_COL_W - 14);
     ui_nav_link(home.status_card, UI_PAGE_DETAIL, 0);
-    ui_label(home.status_card, 87, 6, 16, 16, LV_TEXT_ALIGN_CENTER, Color_ACCENT, ">");
+    ui_label(home.status_card, HOME_CARD_ARROW_X, 6, 16, 16, LV_TEXT_ALIGN_CENTER, Color_ACCENT, ">");
 
-    lv_obj_t *card = ui_panel(page, HOME_LEFT, 188, HOME_COL_W, 40);
-            ui_label(card, 8, 10, 81, 16, LV_TEXT_ALIGN_LEFT, Color_INK, "Agent状态");
-        
+    create_link_card(page);
 
     for (unsigned i = 0; i < BUDDY_CARD_COUNT; ++i) {
         home.cards[i] = ui_rect(page, HOME_RIGHT, HOME_TOP, HOME_COL_W, 56, Color_BG);
@@ -146,6 +229,7 @@ void ui_home_set_visible(bool visible, int64_t now_us)
     home.idle_bonus_count = home.thermal_bonus_count = 0;
     home.thermal = PC_THERMAL_UNKNOWN;
     whale_player_stop(&home.player);
+    home.bubble_pending = home.bubble_active = false;
     if (!visible) ui_ds_toast_hide(&home.toast);
 }
 
@@ -257,6 +341,37 @@ whale_anim_id_t ui_home_animation(void)
     return home.visible && home.player.mode != WHALE_STOPPED ? home.player.anim : WHALE_ANIM_COUNT;
 }
 
+/* 提示条只有一条：DS 通知 > 鲸娘气泡，通知到达即打断气泡且不排队、不恢复。 */
+static void update_bubble(const ui_ds_content_t *content, int64_t now_us)
+{
+    if (content->notice != DS_NOTICE_NONE) {
+        home.bubble_pending = home.bubble_active = false;
+        ui_ds_toast_show(&home.toast, ui_ds_toast_notice_text(content->notice),
+                         ui_ds_toast_notice_color(content->notice), content->toast_slide);
+        return;
+    }
+    if (home.bubble_pending) {
+        home.bubble_pending = false;
+        const int8_t picked = whale_bubble_pick(lv_rand(0, WHALE_BUBBLE_WEIGHT_TOTAL - 1), home.bubble_index);
+        home.bubble_index = picked;
+        home.bubble_active = picked >= 0;
+        home.bubble_since_us = now_us;
+        if (!home.bubble_active) {
+            ui_ds_toast_hide(&home.toast);
+            return;
+        }
+        ui_ds_toast_show(&home.toast, whale_bubble_lines[picked].text, Color_ACCENT, UI_DS_TOAST_SLIDE_PX);
+        return;
+    }
+    if (home.bubble_active && now_us - home.bubble_since_us < WHALE_BUBBLE_TTL_US) {
+        ui_ds_toast_show(&home.toast, whale_bubble_lines[home.bubble_index].text, Color_ACCENT,
+                         ui_ds_toast_slide_px(now_us - home.bubble_since_us));
+        return;
+    }
+    home.bubble_active = false;
+    ui_ds_toast_hide(&home.toast);
+}
+
 void ui_home_update(const ui_ds_content_t *content, buddy_power_t power,
                     ds_validity_t validity, ds_state_t state, ds_phase_t phase,
                     pc_readings_t pc, pc_thermal_t thermal, bool hot_edge,
@@ -276,7 +391,7 @@ void ui_home_update(const ui_ds_content_t *content, buddy_power_t power,
     ui_ds_header_update(&home.header, power);
     ui_ds_status_update(&home.status, content);
     ui_border_color(home.status_card, content->waiting ? content->border : Color_EDGE);
-    ui_ds_toast_update(&home.toast, content);
+    update_bubble(content, now_us);
 
     select_whale(validity, state, phase, headset.music, now_us);
     whale_sample_t sample;

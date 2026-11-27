@@ -23,10 +23,10 @@ const MAX_QUEUE = 256
 
 export function apply(ctx, config = {}) {
   const port = config.port ?? 8765
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new RangeError('Agent Buddy relay port is invalid')
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new RangeError('ESP32 Agent Desk relay port is invalid')
   const bearer = process.env.AGENT_BUDDY_RELAY_TOKEN
   if (bearer !== undefined && !/^[A-Za-z0-9_-]{16,128}$/.test(bearer)) {
-    throw new Error('Agent Buddy relay token format is invalid')
+    throw new Error('ESP32 Agent Desk relay token format is invalid')
   }
   const key = randomBytes(32)
   const entries = new WeakMap()
@@ -182,11 +182,11 @@ export function apply(ctx, config = {}) {
   ctx.inject(['connection'], scope => {
     installBridgeApi(scope, bridge)
   })
-  ctx.effect(() => () => bridge.dispose(), 'close Agent Buddy bridge supervisor')
+  ctx.effect(() => () => bridge.dispose(), 'close ESP32 Agent Desk bridge supervisor')
 
   ctx.effect(() => () => {
     stopped = true
     pending.length = 0
     active?.destroy()
-  }, 'close Agent Buddy event relay')
+  }, 'close ESP32 Agent Desk event relay')
 }
