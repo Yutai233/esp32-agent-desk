@@ -55,8 +55,6 @@ jobs:
         env:
           ESP32_AGENT_DESK_RELEASE_VERSION: ${{ needs.stable-tag.outputs.version }}
         run: |
-          # Even if accidentally tracked, these local-only assets cannot enter this build.
-          rm -f -- finished.wav main/audio/assets/finished.local.pcm
           . "$IDF_PATH/export.sh"
           python -m unittest discover -s tests -p test_package_firmware_release.py
           mkdir -p build-release

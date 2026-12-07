@@ -101,7 +101,7 @@ def flash_readme(version, images):
 
 **仅适用 Waveshare ESP32-S3-Touch-AMOLED-2.16（16 MB Flash / 8 MB PSRAM）。**
 仅供此型号；不要烧录到其它尺寸或型号。此固件由 ESP-IDF {IDF_VERSION} 构建，
-不包含不可公开分发的本地「本轮结束」音效。不存在自动下载或烧录步骤。
+内置待确认、JiJiDown 版结束音和点击音。不存在自动下载或烧录步骤。
 
 1. 把 ZIP 解压到一个空目录，保留目录结构；进入该目录。
 2. 关闭串口监视器和 Agent Desk 主机桥接。使用 USB **数据线**连接板子，确认串口号。

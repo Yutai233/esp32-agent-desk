@@ -137,7 +137,7 @@ def main() -> None:
     for name, wav in rendered.items():
         convert(wav, 2, args.output_dir / f"{name}.pcm")
     if args.finished_wav:
-        convert(args.finished_wav.read_bytes(), 1, args.output_dir / "finished.local.pcm")
+        convert(args.finished_wav.read_bytes(), 1, args.output_dir / "finished.pcm")
 
 
 if __name__ == "__main__":

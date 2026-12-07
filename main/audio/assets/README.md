@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 待确认 | `approval.pcm` | Foley `success` / `glass` | 15,349 / 30,698 / 0.696100 秒 |
 | 点击音 | `tick.pcm` | Foley `tick` / `default` | 2,890 / 5,780 / 0.131066 秒 |
-| 本轮结束（可选，仅限本地） | [finished.local.pcm](<finished.local.pcm>) | 从用户本机 JiJiDown 提取的 [finished.wav](<../../../finished.wav>) | 24,837 / 49,674 / 1.126395 秒 |
+| 本轮结束 | [finished.pcm](<finished.pcm>) | JiJiDown 的 `complete.wav` | 24,837 / 49,674 / 1.126395 秒 |
 
 ## Foley（MIT）
 
@@ -27,8 +27,8 @@ approval.pcm  9cbb0cbc7a41634ba70241d5668e5f494cde4e24cfabdeaacc593b50fea5c7ec
      tick.pcm  5f609d754247f6f1672dbb1694179d5a679e436e9bd5c69335aebf76944fb1f7
 ```
 
-## Finished（可选，仅限本地）
+## 本轮结束（JiJiDown）
 
-输入文件来自用户电脑的 `JiJiDownForWPF.exe` 嵌入资源 `JiJiDownForWPF.g.resources` → `resources/complete.wav`。本地原始 WAV 的 SHA-256 是 `5ce1479f76be30f29e7eb513752e1e8d417e0c7b784e4784823e077bc8f11a11`。原始录音来源和再分发授权未确认；**原始 WAV、PCM 和包含其音频的固件均不应公开分发**。公共构建应省略这个本地文件。WAV 和 PCM 分别在工程根目录的 [`.gitignore` 三条说明](<../../../.gitignore#L9-L11>) 中排除，勿强制加入版本控制。
+音频取自 `JiJiDownForWPF.exe` 的嵌入资源 `JiJiDownForWPF.g.resources` → `resources/complete.wav`，不是 Foley 音效。固件直接嵌入转换后的 PCM，不需要原始 WAV。原始 WAV 的 SHA-256 是 `5ce1479f76be30f29e7eb513752e1e8d417e0c7b784e4784823e077bc8f11a11`。
 
-本机要用时，在上面的命令末尾加入 `--finished-wav finished.wav`。脚本读取该 WAV 的 44.1 kHz 16 位单声道音频，用同一抗混叠重采样流程转换，不通过浏览器或网络传输该输入或产物。已提取文件的本地 PCM SHA-256：`4cf8d8ad098dba577c48ea41e4d9ccee44e57e9733038b2b689556caf0cc675a`。
+要从原始 WAV 复现，在上面的命令末尾加入 `--finished-wav finished.wav`。脚本读取该 WAV 的 44.1 kHz 16 位单声道音频，用同一抗混叠重采样流程转换，不通过浏览器或网络传输该输入或产物。PCM 的 SHA-256 是 `4cf8d8ad098dba577c48ea41e4d9ccee44e57e9733038b2b689556caf0cc675a`。

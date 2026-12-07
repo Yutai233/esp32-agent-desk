@@ -188,7 +188,7 @@ python -m host.firmware_record flash -p COM6
 
 「线上固件」由电脑上的桥接访问 [GitHub Releases](https://github.com/Yutai233/esp32-agent-desk/releases)，再经 USB 或 BLE 转发结果，板子不需要联网。桥接启动时检查，成功后约每 6 小时复查；出错时保留上次成功结果并自动重试，不会下载固件包或烧录。页面只认可同时附有兼容固件包和清单的正式版；只有源代码、没有固件附件的 Release 不参与比较。平常本地构建标为开发版本，不冒充正式版。
 
-发布者把改动提交并推送后，为发布提交创建并推送 `vX.Y.Z` 格式的新标签（每段 0–999、无前导零）。[GitHub Actions 发布流程](<../.github/workflows/firmware-release.yml>)会用 ESP-IDF 5.5.6 构建 Waveshare ESP32-S3-Touch-AMOLED-2.16 固件（不含本地结束提示音），生成带手动烧录说明的 ZIP 和 `firmware-manifest.json`，仅创建**草稿**。先检查附件、说明和目标板，再手动发布；草稿不会出现在设备上，已有 Release 不会被覆盖。
+发布者把改动提交并推送后，为发布提交创建并推送 `vX.Y.Z` 格式的新标签（每段 0–999、无前导零）。[GitHub Actions 发布流程](<../.github/workflows/firmware-release.yml>)会用 ESP-IDF 5.5.6 构建 Waveshare ESP32-S3-Touch-AMOLED-2.16 固件，生成带手动烧录说明的 ZIP 和 `firmware-manifest.json`，仅创建**草稿**。先检查附件、说明和目标板，再手动发布；草稿不会出现在设备上，已有 Release 不会被覆盖。
 
 ### 7.2 找地址、配对并回放
 

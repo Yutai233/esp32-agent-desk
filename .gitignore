@@ -6,6 +6,6 @@
 /preview-source.local.txt
 __pycache__/
 
-# Local finished cue: redistribution rights for the JiJiDown source are unconfirmed.
+# Raw WAV and the legacy local PCM; firmware embeds finished.pcm.
 /finished.wav
 /main/audio/assets/finished.local.pcm

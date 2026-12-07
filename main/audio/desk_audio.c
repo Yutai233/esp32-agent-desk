@@ -29,18 +29,14 @@ extern const uint8_t approval_start[] asm("_binary_approval_pcm_start");
 extern const uint8_t approval_end[] asm("_binary_approval_pcm_end");
 extern const uint8_t tick_start[] asm("_binary_tick_pcm_start");
 extern const uint8_t tick_end[] asm("_binary_tick_pcm_end");
-#ifdef DESK_AUDIO_HAS_LOCAL_FINISHED
-extern const uint8_t finished_start[] asm("_binary_finished_local_pcm_start");
-extern const uint8_t finished_end[] asm("_binary_finished_local_pcm_end");
-#endif
+extern const uint8_t finished_start[] asm("_binary_finished_pcm_start");
+extern const uint8_t finished_end[] asm("_binary_finished_pcm_end");
 
 static const struct {
     const uint8_t *start, *end;
 } clips[BUDDY_SOUND_COUNT] = {
     [BUDDY_SOUND_APPROVAL] = {approval_start, approval_end},
-#ifdef DESK_AUDIO_HAS_LOCAL_FINISHED
     [BUDDY_SOUND_FINISHED] = {finished_start, finished_end},
-#endif
     [BUDDY_SOUND_TICK] = {tick_start, tick_end},
 };
 
