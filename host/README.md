@@ -97,6 +97,14 @@ USB 和 BLE 都使用 JSONL：每行一个 UTF-8 JSON 对象，LF 分帧、单�
 
 约每 1 秒发送 `{"t":"headset.conn","state":"connected"}`（另有 `disconnected` / `unknown`），连接后约每 15 秒测电量 `{"t":"headset.battery","pct":76}`，每 100 ms 测选定耳机播放端点的峰值 `{"t":"headset.audio","level":4}`（0–7）。Windows 电量先读设备的 `System.Devices.BatteryLife`，该字段缺失时再尝试 Windows 蓝牙驱动在同一设备节点上提供的百分比。两路都缺值或播放端点无法匹配时，对应读数为 `null`，不会伪装成 0。只传状态、百分比与音量档，不传设备名、标识、原始音频或麦克风数据，也不依赖 DSH relay。可用 `python -m host.bridge --no-serial --diagnostics` 查看；如托管桥接已运行，应先停它，避免争用同一监听端口。
 
+### 3.4 主页空气质量预报
+
+在 **DSH 设置 → Agent-Desk → 空气质量 · 城市** 手动搜索并选择城市，保存后由电脑查询 [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api)。板端 **设置 → 卡片** 可选「空气质量」加入主页。USB 和 BLE 接收相同数据，板子不用联网。手动桥接时成对传入 `--air-lat <纬度> --air-lon <经度>`；不传则关闭，不会自动定位。Windows 上更新桥接后，用启动桥接的同一 Python 重新安装 USB 或 BLE 的 requirements，以取得 `tzdata`。
+
+- 「今日」「明日」按所选城市时区划分。AQI 使用所选日内 Open-Meteo 模型预报的最高小时美国 AQI；不是监测站实测。右侧 PM2.5 为当日有效小时的平均质量浓度（µg/m³，截断到一位小数）。有效小时不足当日 75% 时仍可显示平均值，但数字框不着色；覆盖率足够时，使用 [EPA 24 小时 PM2.5 阈值](https://aqs.epa.gov/aqsweb/documents/codetables/aqi_breakpoints.html)，不跟随综合 AQI 的颜色。
+- 桥接通常每 30 分钟更新；数据最长保留 60 分钟，且不跨当地午夜。未选或清除显示「未选」；已经选城但缺测或过期显示「暂无」。若清除时桥接已断开，板端无法收到清除消息，旧值最迟在原有效期结束时消失。
+- `air.quality` 是独立快照，不依赖 DSH 心跳，例如 `{"t":"air.quality","aq":{"selected":true,"ttl":900,"today":[128,80,1],"tomorrow":[74,220,2]}}`。两行依次为综合 AQI、PM2.5 的十分之一单位整数、PM2.5 的独立级别（1–6）；字段缺失用 `null`。`ttl` 为自接收起的有效秒数，最小 0、最大 3600；不传城市名、坐标或搜索记录。
+
 ## 4. 无板回归验证
 
 ```powershell
@@ -160,6 +168,27 @@ idf.py -B build-agent-desk -p COM7 flash
 ```
 
 以上命令和仓库的 VS Code 配置都使用 `build-agent-desk`，产物为 `ESP32_Agent_Desk.bin`；USB 和 BLE 不需要分别构建。工程改名或移动后请使用新的构建目录，不要复用含旧路径的 CMake 缓存。默认构建加载 [基础设置](<../sdkconfig.defaults>) 和 [BLE 预设](<../sdkconfig.ble>)；后者关闭 LVGL 的 IRAM 绘图加速，为 BLE 控制器腾出指令 RAM。旧工作区若仍有 USB-only 的本地 `sdkconfig`，需先迁移它，或把它移出工程作备份后重建，让 ESP-IDF 重新生成配置；重建后请重新应用所需的自定义项。不用在 `menuconfig` 中设置配对码。烧录后板子要保持供电，不必用 USB 传业务数据。
+
+#### 记录编译和烧录
+
+要让工位左侧负一屏的「本地固件」显示电脑记录，请在项目根目录、已启用 ESP-IDF 的终端中用以下命令（把 `COM6` 换成实际烧录端口）：
+
+```powershell
+python -m host.firmware_record build
+python -m host.firmware_record flash -p COM6
+```
+
+第一条只在编译成功后记录构建指纹；第二条烧录已有产物，不会替你编译，只在写入成功后按板子的 eFuse 基础 MAC 记录时间。可加 `--app-only` 只烧应用，或用 `-b 460800` 指定波特率。常规 `idf.py` / VS Code 的 Build 和 Flash 仍可用，但不会更新这些记录。
+
+重启已更新的主机桥接后，USB 和 BLE 都会发送记录。屏幕显示指纹的前 8 位，实际比较完整指纹；收不到新记录约 10 秒后显示「离线」，不再判定一致性。烧录时间按电脑本地时区显示。桥接只发送最近烧录的四块板的时间；没有当前板子的记录时显示「未记录」。
+
+默认记录保存在构建目录。如果用 `-B` 指定其他构建目录，启动桥接时也要用 `--firmware-manifest` 指向该目录里的 `firmware-record.json`。
+
+#### 线上固件检查与发布
+
+「线上固件」由电脑上的桥接访问 [GitHub Releases](https://github.com/Yutai233/esp32-agent-desk/releases)，再经 USB 或 BLE 转发结果，板子不需要联网。桥接启动时检查，成功后约每 6 小时复查；出错时保留上次成功结果并自动重试，不会下载固件包或烧录。页面只认可同时附有兼容固件包和清单的正式版；只有源代码、没有固件附件的 Release 不参与比较。平常本地构建标为开发版本，不冒充正式版。
+
+发布者把改动提交并推送后，为发布提交创建并推送 `vX.Y.Z` 格式的新标签（每段 0–999、无前导零）。[GitHub Actions 发布流程](<../.github/workflows/firmware-release.yml>)会用 ESP-IDF 5.5.6 构建 Waveshare ESP32-S3-Touch-AMOLED-2.16 固件（不含本地结束提示音），生成带手动烧录说明的 ZIP 和 `firmware-manifest.json`，仅创建**草稿**。先检查附件、说明和目标板，再手动发布；草稿不会出现在设备上，已有 Release 不会被覆盖。
 
 ### 7.2 找地址、配对并回放
 

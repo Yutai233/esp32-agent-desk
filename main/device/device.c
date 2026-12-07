@@ -4,7 +4,10 @@
 #include "device/power_axp2101.h"
 #include "device/prefs_nvs.h"
 
+#include <string.h>
+#include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -106,6 +109,19 @@ buddy_power_t buddy_device_power(void)
     buddy_power_t power = {.percent = -1};
     if (power_queue) xQueuePeek(power_queue, &power, 0);
     return power;
+}
+
+firmware_identity_t buddy_device_firmware_identity(void)
+{
+    firmware_identity_t id = {0};
+    const esp_app_desc_t *app = esp_app_get_description();
+    memcpy(id.sha, app->app_elf_sha256, sizeof(id.sha));
+    /* ESP-IDF's descriptor supplies the running image's version, not the host's. */
+    const size_t n = strnlen(app->version, sizeof(app->version));
+    if (n < sizeof(id.version)) memcpy(id.version, app->version, n);
+    for (unsigned i = 0; i < sizeof(id.sha); ++i) id.has_sha |= id.sha[i] != 0;
+    id.has_mac = esp_efuse_mac_get_default(id.mac) == ESP_OK;
+    return id;
 }
 
 buddy_prefs_t buddy_device_prefs(void)

@@ -30,6 +30,7 @@ bool buddy_connection_request(buddy_connection_action_t action)
 }
 
 buddy_power_t buddy_device_power(void) { return buddy_power_decode(0x28, 0x20, 78); }
+firmware_identity_t buddy_device_firmware_identity(void) { return (firmware_identity_t){0}; }
 buddy_prefs_t buddy_device_prefs(void) { return prefs; }
 void buddy_device_save(buddy_prefs_t value)
 {

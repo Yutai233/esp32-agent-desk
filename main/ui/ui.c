@@ -7,6 +7,7 @@
 #include "esp_timer.h"
 #include "device.h"
 #include "dsh_model.h"
+#include "wooden_fish_counter.h"
 #include "mock_source.h"
 #include "sdkconfig.h"
 #ifdef CONFIG_BUDDY_BRIDGE_RX_DIAGNOSTICS
@@ -14,6 +15,7 @@
 #endif
 #include "pages/detail.h"
 #include "pages/devices.h"
+#include "pages/firmware.h"
 #include "pages/home.h"
 #include "pages/settings.h"
 #include "pages/standby.h"
@@ -35,8 +37,19 @@ static struct {
     pc_model_t pc;
     pc_history_t pc_history;
     headset_model_t headset;
+    wooden_fish_counter_t wooden_fish;
+    int64_t wooden_fish_next_tick_us;
     git_push_t git_push;
     int64_t git_rx_us;
+    air_quality_t air_quality;
+    int64_t air_rx_us;
+    firmware_identity_t firmware_identity;
+    firmware_build_t firmware_build;
+    int64_t firmware_rx_us;
+    bool firmware_seen;
+    firmware_release_t release;
+    int64_t release_rx_us;
+    bool release_seen;
     bool pc_hot_edge;
     buddy_ds_poll_fn real_source;
     bool has_bridge_clock;
@@ -56,6 +69,9 @@ static struct {
     int64_t last_touch_us, standby_since_us, wait_since_us;
     ds_notice_t notice;
     int64_t notice_since_us;
+    lv_obj_t *firmware_panel, *firmware_shade;
+    int32_t firmware_exposure;
+    bool firmware_track, firmware_drag, firmware_block_click;
 } ui = {.page = UI_PAGE_HOME, .requested = UI_PAGE_HOME};
 
 static bool page_has_ds_notice(ui_page_id_t page)
@@ -77,6 +93,28 @@ static void play_sound(buddy_sound_id_t sound)
 void ui_click_feedback(void)
 {
     if (page_is_interactive(ui.page) && !ui.wake_requested) play_sound(BUDDY_SOUND_TICK);
+}
+
+static int64_t wooden_fish_local_time(int64_t now_us)
+{
+    int64_t local_s;
+    return !ui.model.clock_estimated && dsh_model_local_clock(&ui.model, now_us, &local_s)
+        ? local_s : WOODEN_FISH_CLOCK_UNSET;
+}
+
+static bool wooden_fish_interactive(void)
+{
+    return ui.page == UI_PAGE_HOME && ui.requested == UI_PAGE_HOME && !ui.wake_requested &&
+           !ui.firmware_exposure && !ui.firmware_drag;
+}
+
+static void knock_wooden_fish(void)
+{
+    if (!wooden_fish_interactive() || ui.firmware_block_click) return;
+    const int64_t now_us = esp_timer_get_time();
+    const uint32_t count = wooden_fish_counter_knock(&ui.wooden_fish, now_us, wooden_fish_local_time(now_us));
+    ui_home_wooden_fish_knock(count, now_us);
+    ui_click_feedback();
 }
 
 static void request_nav(lv_event_t *event)
@@ -116,6 +154,105 @@ void ui_nav_settings(lv_obj_t *obj, ui_settings_shortcut_t shortcut, int hit_slo
     lv_obj_add_event_cb(obj, request_settings, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)shortcut);
 }
 
+enum {
+    FIRMWARE_DRAG_START = UI_PX(12),
+    FIRMWARE_DRAG_COMMIT = UI_PX(36),
+    FIRMWARE_SNAP_MS = 120,
+    FIRMWARE_DIM_OPA = 110, /* 43% black in the approved preview. */
+};
+
+static void firmware_expose(void *root, int32_t exposure)
+{
+    const int32_t width = UI_PX(UI_FIRMWARE_WIDTH);
+    ui.firmware_exposure = exposure;
+    lv_obj_set_x(ui.firmware_panel, exposure - width);
+    ui_visible(root, exposure > 0);
+}
+
+static void firmware_snap_finished(lv_anim_t *anim)
+{
+    (void)anim;
+    ui_visible(ui.firmware_shade, ui.firmware_exposure == UI_PX(UI_FIRMWARE_WIDTH));
+}
+
+static void firmware_snap(bool open, bool animate)
+{
+    lv_obj_t *root = ui.pages[UI_PAGE_FIRMWARE];
+    const int32_t target = open ? UI_PX(UI_FIRMWARE_WIDTH) : 0;
+    lv_anim_delete(root, firmware_expose);
+    if (animate && ui.firmware_exposure != target) {
+        ui_visible(ui.firmware_shade, false);
+        lv_anim_t anim;
+        lv_anim_init(&anim);
+        lv_anim_set_var(&anim, root);
+        lv_anim_set_exec_cb(&anim, firmware_expose);
+        lv_anim_set_values(&anim, ui.firmware_exposure, target);
+        lv_anim_set_duration(&anim, FIRMWARE_SNAP_MS);
+        lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+        lv_anim_set_completed_cb(&anim, firmware_snap_finished);
+        if (lv_anim_start(&anim)) return;
+    }
+    firmware_expose(root, target);
+    ui_visible(ui.firmware_shade, open);
+}
+
+static void firmware_drag_update(lv_indev_t *indev, bool released)
+{
+    if (!ui.firmware_track || ui.requested != ui.page) return;
+    lv_point_t point;
+    lv_indev_get_point(indev, &point);
+    const bool opening = ui.page == UI_PAGE_HOME;
+    const int32_t dx = point.x - ui.touch_origin.x;
+    const int32_t distance = opening ? dx : -dx;
+    const int32_t dy = abs(point.y - ui.touch_origin.y);
+    const int32_t horizontal = abs(dx);
+    if (!ui.firmware_drag && opening && horizontal >= FIRMWARE_DRAG_START && 2 * horizontal >= 3 * dy &&
+        ui_home_card_swipe(&ui.touch_origin, dx > 0 ? LV_DIR_RIGHT : LV_DIR_LEFT)) {
+        /* Honor a paged card even when motion was too slow for LVGL's gesture. */
+        ui.firmware_block_click = true;
+        ui.firmware_track = false;
+        if (!released) lv_indev_wait_release(indev);
+        return;
+    }
+    if (!ui.firmware_drag && distance >= FIRMWARE_DRAG_START && 2 * distance >= 3 * dy) {
+        ui.firmware_block_click = true;
+        if (opening) {
+            ui_home_cancel_touch();
+            ui_firmware_select_online();
+        }
+        lv_anim_delete(ui.pages[UI_PAGE_FIRMWARE], firmware_expose);
+        // No alpha blending or shade invalidation while the panel follows the finger.
+        ui_visible(ui.firmware_shade, false);
+        ui.firmware_drag = true;
+    }
+    if (ui.firmware_drag) {
+        const int32_t width = UI_PX(UI_FIRMWARE_WIDTH);
+        const int32_t exposure = LV_CLAMP(0, opening ? distance : width - distance, width);
+        if (exposure != ui.firmware_exposure) firmware_expose(ui.pages[UI_PAGE_FIRMWARE], exposure);
+    }
+    if (!released) return;
+    ui.firmware_track = false;
+    if (!ui.firmware_drag) return;
+    ui.firmware_drag = false;
+    if (distance >= FIRMWARE_DRAG_COMMIT && 2 * distance >= 3 * dy) {
+        ui.requested = opening ? UI_PAGE_FIRMWARE : UI_PAGE_HOME;
+        ui.settings_shortcut = UI_SETTINGS_SHORTCUT_NONE;
+    } else {
+        firmware_snap(!opening, true);
+    }
+}
+
+static void request_firmware_close(lv_event_t *event)
+{
+    lv_indev_t *indev = lv_event_get_indev(event);
+    if (ui.page != UI_PAGE_FIRMWARE || !indev) return;
+    lv_point_t point;
+    lv_indev_get_point(indev, &point);
+    if (abs(point.x - ui.touch_origin.x) > UI_PX(8) || abs(point.y - ui.touch_origin.y) > UI_PX(8)) return;
+    ui_click_feedback();
+    ui.requested = UI_PAGE_HOME;
+}
+
 static void input_event(lv_event_t *event)
 {
     lv_indev_t *indev = lv_event_get_target(event);
@@ -123,6 +260,10 @@ static void input_event(lv_event_t *event)
     case LV_EVENT_PRESSED:
         ui.last_touch_us = esp_timer_get_time();
         lv_indev_get_point(indev, &ui.touch_origin);
+        ui.firmware_block_click = false;
+        ui.firmware_track = ui.requested == ui.page &&
+            ((ui.page == UI_PAGE_FIRMWARE && ui.firmware_exposure == UI_PX(UI_FIRMWARE_WIDTH)) ||
+             (ui.page == UI_PAGE_HOME && ui.firmware_exposure == 0 && !ui_ds_header_tabs_contain(&ui.touch_origin)));
         if (!page_is_interactive(ui.page)) {
             ui.wake_requested = true;
             lv_indev_wait_release(indev);
@@ -130,13 +271,24 @@ static void input_event(lv_event_t *event)
         break;
     case LV_EVENT_RELEASED:
         ui.last_touch_us = esp_timer_get_time();
+        firmware_drag_update(indev, true);
+        break;
+    case LV_EVENT_SHORT_CLICKED:
+    case LV_EVENT_CLICKED:
+        if (ui.firmware_block_click) lv_indev_stop_processing(indev);
+        break;
+    case LV_EVENT_INDEV_RESET:
+        ui.firmware_track = false;
+        if (ui.firmware_drag) firmware_snap(ui.page == UI_PAGE_FIRMWARE, false);
+        ui.firmware_drag = false;
         break;
     case LV_EVENT_LONG_PRESSED: {
         lv_obj_t *target = lv_event_get_param(event);
-        if (ui.page == UI_PAGE_SETTINGS && target && lv_obj_check_type(target, &lv_slider_class)) break;
+        if (ui.page == UI_PAGE_SETTINGS && target &&
+            (lv_obj_check_type(target, &lv_slider_class) || ui_settings_owns_long_press(target))) break;
         lv_point_t point;
         lv_indev_get_point(indev, &point);
-        if (page_is_interactive(ui.page) && ui.page != UI_PAGE_HOME &&
+        if (page_is_interactive(ui.page) && ui.page != UI_PAGE_HOME && ui.page != UI_PAGE_FIRMWARE &&
             abs(point.x - ui.touch_origin.x) <= UI_PX(10) && abs(point.y - ui.touch_origin.y) <= UI_PX(10)) {
             lv_indev_wait_release(indev);
             ui.requested = UI_PAGE_HOME;
@@ -147,8 +299,10 @@ static void input_event(lv_event_t *event)
     case LV_EVENT_GESTURE: {
         const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
         if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) break;
+        if (ui.page == UI_PAGE_FIRMWARE || ui.firmware_exposure > 0 || ui.firmware_drag) break;
         if (ui_ds_header_tabs_contain(&ui.touch_origin)) break;
-        if (ui.page == UI_PAGE_HOME && ui_home_pc_swipe(&ui.touch_origin, dir)) {
+        if (ui.page == UI_PAGE_HOME && ui_home_card_swipe(&ui.touch_origin, dir)) {
+            ui.firmware_track = false;
             lv_indev_wait_release(indev);
             break;
         }
@@ -167,6 +321,7 @@ static void input_event(lv_event_t *event)
             break;
         }
         if (next != ui.page) {
+            ui.firmware_track = false;
             if (ui.page == UI_PAGE_HOME) ui_home_cancel_touch();
             lv_indev_wait_release(indev);
             ui.requested = next;
@@ -176,6 +331,71 @@ static void input_event(lv_event_t *event)
     default:
         break;
     }
+}
+
+static void firmware_short_id(char out[9], const uint8_t *sha)
+{
+    static const char hex[] = "0123456789abcdef";
+    for (unsigned i = 0; i < 4; ++i) {
+        out[i * 2] = hex[sha[i] >> 4];
+        out[i * 2 + 1] = hex[sha[i] & 0xf];
+    }
+    out[8] = '\0';
+}
+
+static void render_release(int64_t now, const firmware_identity_t *running)
+{
+    const firmware_release_t *release = &ui.release;
+    uint16_t current[FW_RELEASE_VERSION_PARTS];
+    const bool official = firmware_version_parse(running->version, current);
+    ui_firmware_online_status_t status = UI_FIRMWARE_ONLINE_OFFLINE;
+    if (ui.release_seen && now >= ui.release_rx_us && now - ui.release_rx_us < FW_RELEASE_TTL_US) {
+        switch (release->status) {
+        case FW_RELEASE_CHECKING: status = UI_FIRMWARE_ONLINE_CHECKING; break;
+        case FW_RELEASE_NONE: status = UI_FIRMWARE_ONLINE_NO_RELEASE; break;
+        case FW_RELEASE_ERROR: status = UI_FIRMWARE_ONLINE_ERROR; break;
+        case FW_RELEASE_OK: {
+            uint16_t latest[FW_RELEASE_VERSION_PARTS];
+            if (!firmware_version_parse(release->version, latest)) status = UI_FIRMWARE_ONLINE_ERROR;
+            else if (!official) status = UI_FIRMWARE_ONLINE_DEVELOPMENT;
+            else {
+                status = UI_FIRMWARE_ONLINE_LATEST;
+                for (unsigned i = 0; i < FW_RELEASE_VERSION_PARTS; ++i) {
+                    if (current[i] == latest[i]) continue;
+                    status = current[i] < latest[i] ? UI_FIRMWARE_ONLINE_UPDATE : UI_FIRMWARE_ONLINE_AHEAD;
+                    break;
+                }
+            }
+            break;
+        }
+        }
+    }
+    ui_firmware_online_update(official ? running->version : "开发版本", release->version, release->checked, status);
+}
+
+static void render_firmware(int64_t now)
+{
+    const firmware_identity_t *running = &ui.firmware_identity;
+    const firmware_build_t *build = &ui.firmware_build;
+    char build_id[9], running_id[9];
+    firmware_short_id(build_id, build->sha);
+    firmware_short_id(running_id, running->sha);
+    const char *flash = "未记录";
+    if (running->has_mac) {
+        for (unsigned i = 0; i < build->flash_count; ++i) {
+            if (memcmp(build->flashes[i].mac, running->mac, FW_MAC_BYTES) == 0) {
+                flash = build->flashes[i].time;
+                break;
+            }
+        }
+    }
+    ui_firmware_status_t status = UI_FIRMWARE_OFFLINE;
+    if (ui.firmware_seen && now >= ui.firmware_rx_us && now - ui.firmware_rx_us < FW_BUILD_TTL_US) {
+        status = !build->has_build || !running->has_sha ? UI_FIRMWARE_NO_BUILD :
+                 memcmp(build->sha, running->sha, FW_SHA_BYTES) == 0 ? UI_FIRMWARE_MATCH : UI_FIRMWARE_MISMATCH;
+    }
+    ui_firmware_update(build->has_build ? build_id : "未记录", running->has_sha ? running_id : "—", flash, status);
+    render_release(now, running);
 }
 
 static void render(int64_t now, ds_validity_t validity)
@@ -206,6 +426,9 @@ static void render(int64_t now, ds_validity_t validity)
             ui_home_update(&content, ui.power, validity, ui.model.state, ui.model.phase,
                            pc_model_read(&ui.pc, now), ui.pc.thermal, ui.pc_hot_edge, ui.headset.status,
                            &ui.model.metrics, ui.model.has_snapshot && validity != DS_FRESH, now);
+            ui_home_air_quality_update(&ui.air_quality, !ui.real_source ||
+                air_quality_fresh(&ui.air_quality, ui.air_rx_us, now));
+            if (!lv_obj_is_hidden(ui.pages[UI_PAGE_FIRMWARE])) render_firmware(now);
         } else {
             ui_detail_update(&content, ui.power, &ui.model, validity);
         }
@@ -218,6 +441,9 @@ static void render(int64_t now, ds_validity_t validity)
     case UI_PAGE_SETTINGS:
         ui_settings_update(ui.prefs, ui.power, ui.board->rotation_degrees, now);
         break;
+    case UI_PAGE_FIRMWARE:
+        render_firmware(now);
+        break;
     case UI_PAGE_OFF:
     case UI_PAGE_COUNT:
         break;
@@ -227,16 +453,25 @@ static void render(int64_t now, ds_validity_t validity)
 static void change_page(ui_page_id_t page, int64_t now, bool keep_notice)
 {
     if (ui.page == page) return;
-    ui_visible(ui.pages[ui.page], false);
-    if (ui.page == UI_PAGE_HOME) ui_home_set_visible(false, now);
-    else if (ui.page == UI_PAGE_DETAIL) ui_detail_leave();
-    else if (ui.page == UI_PAGE_SETTINGS) ui_settings_leave();
-    else if (ui.page == UI_PAGE_STANDBY) ui_standby_leave();
+    ui.firmware_track = ui.firmware_drag = false;
+    if ((ui.page == UI_PAGE_HOME && page == UI_PAGE_FIRMWARE) ||
+        (ui.page == UI_PAGE_FIRMWARE && page == UI_PAGE_HOME)) {
+        /* Firmware is layered over Home, not part of the primary tab strip. */
+        ui.page = page;
+        firmware_snap(page == UI_PAGE_FIRMWARE, true);
+        return;
+    }
+    if (ui.page == UI_PAGE_HOME || ui.page == UI_PAGE_FIRMWARE) firmware_snap(false, false);
+    const ui_page_id_t previous = ui.page == UI_PAGE_FIRMWARE ? UI_PAGE_HOME : ui.page;
+    ui_visible(ui.pages[previous], false);
+    if (previous == UI_PAGE_HOME) ui_home_set_visible(false, now);
+    else if (previous == UI_PAGE_DETAIL) ui_detail_leave();
+    else if (previous == UI_PAGE_SETTINGS) ui_settings_leave();
+    else if (previous == UI_PAGE_STANDBY) ui_standby_leave();
     if (!keep_notice) {
         ui.notice = DS_NOTICE_NONE;
         ui.ended_edge = ui.failed_edge = false;
     }
-    const ui_page_id_t previous = ui.page;
     ui.page = page;
     if (page == UI_PAGE_HOME) ui_home_set_visible(true, now);
     ui_visible(ui.pages[ui.page], true);
@@ -264,8 +499,10 @@ static void save_prefs(buddy_prefs_t prefs)
         ui.rotation_boot_pending = false;
         ui.rotation_error = false;
     }
-    if (memcmp(prefs.home_cards, ui.prefs.home_cards, sizeof(prefs.home_cards)) != 0) {
-        ui_home_set_cards(prefs.home_cards);
+    if (memcmp(prefs.home_cards, ui.prefs.home_cards, sizeof(prefs.home_cards)) != 0 ||
+        prefs.stack_slot != ui.prefs.stack_slot || prefs.stack_count != ui.prefs.stack_count ||
+        memcmp(prefs.stack_cards, ui.prefs.stack_cards, sizeof(prefs.stack_cards)) != 0) {
+        ui_home_set_cards(&prefs);
     }
     ui.prefs = prefs;
     if (active_light_changed && page_is_interactive(ui.page)) {
@@ -307,9 +544,26 @@ static ds_validity_t update_model(int64_t *tick_us, bool *bridge_wake)
             headset_model_ingest(&ui.headset, &input.headset, input.rx_us);
             continue;
         }
+        if (input.kind == DS_FRAME_AIR_QUALITY) {
+            ui.air_quality = input.air_quality;
+            ui.air_rx_us = input.rx_us;
+            continue;
+        }
         if (input.kind == DS_FRAME_GIT_PUSH) {
             ui.git_push = input.git_push;
             ui.git_rx_us = input.rx_us;
+            continue;
+        }
+        if (input.kind == DS_FRAME_FIRMWARE_BUILD) {
+            ui.firmware_build = input.firmware_build;
+            ui.firmware_rx_us = input.rx_us;
+            ui.firmware_seen = true;
+            continue;
+        }
+        if (input.kind == DS_FRAME_FIRMWARE_RELEASE) {
+            ui.release = input.firmware_release;
+            ui.release_rx_us = input.rx_us;
+            ui.release_seen = true;
             continue;
         }
         const ds_model_events_t events = dsh_model_ingest(&ui.model, &input);
@@ -379,6 +633,7 @@ static void wake_home(int64_t now, ds_validity_t validity, bool bridge_wake)
     ui.requested = UI_PAGE_HOME;
     ui.last_touch_us = now;
     warn_power(buddy_board_light(ui.board, 0), "wake blanking");
+    ui_home_reset_stack_page();
     change_page(UI_PAGE_HOME, now, bridge_wake);
     render(now, validity);
     lv_refr_now(ui.board->display);
@@ -390,6 +645,8 @@ static void wake_home(int64_t now, ds_validity_t validity, bool bridge_wake)
 static void update_display_state(int64_t now)
 {
     if (page_is_interactive(ui.page)) {
+        /* LVGL forwards press/release to the indev, but not PRESSING. */
+        firmware_drag_update(ui.board->touch, lv_indev_get_state(ui.board->touch) != LV_INDEV_STATE_PRESSED);
         if (ui.requested != ui.page) change_page(ui.requested, now, false);
         if (ui.page == UI_PAGE_SETTINGS) {
             switch (ui.settings_shortcut) {
@@ -484,6 +741,11 @@ static void update_ui(lv_timer_t *timer)
         update_orientation(now);
         render(now, validity);
     }
+    if (now >= ui.wooden_fish_next_tick_us) {
+        ui.wooden_fish_next_tick_us = now + US_PER_SECOND;
+        wooden_fish_counter_tick(&ui.wooden_fish, now, wooden_fish_local_time(now));
+    }
+    ui_home_wooden_fish_update(wooden_fish_counter_count(&ui.wooden_fish), wooden_fish_interactive(), now);
     if (ui.first_frame_pending) {
         ui.first_frame_pending = false;
         lv_refr_now(ui.board->display);
@@ -507,19 +769,30 @@ void buddy_ui_start(buddy_board_t *board, buddy_ds_poll_fn real_source)
     lv_obj_remove_style_all(screen);
     lv_obj_set_scrollable(screen, false);
     for (int i = 0; i < UI_PAGE_COUNT; ++i) {
-        const uint32_t background = i == UI_PAGE_OFF ? Color_OFF :
+        const uint32_t background = (i == UI_PAGE_OFF || i == UI_PAGE_FIRMWARE) ? Color_OFF :
                                     i == UI_PAGE_STANDBY ? Color_STANDBY_BG : Color_BG;
         ui.pages[i] = ui_rect(screen, 0, 0, 240, 240, background);
         /* A dedicated target is always available, even in blank display-off mode. */
         lv_obj_set_clickable(ui.pages[i], true);
         ui_visible(ui.pages[i], i == UI_PAGE_HOME);
     }
-    ui_home_create(ui.pages[UI_PAGE_HOME], demo);
-    ui_home_set_cards(ui.prefs.home_cards);
+    wooden_fish_counter_init(&ui.wooden_fish);
+    ui.wooden_fish_next_tick_us = 0;
+    ui_home_create(ui.pages[UI_PAGE_HOME], demo, knock_wooden_fish);
+    ui_home_set_cards(&ui.prefs);
     ui_detail_create(ui.pages[UI_PAGE_DETAIL], demo);
     ui_devices_create(ui.pages[UI_PAGE_DEVICES], demo);
     ui_settings_create(ui.pages[UI_PAGE_SETTINGS], save_prefs, preview_light, demo);
     ui_standby_create(ui.pages[UI_PAGE_STANDBY]);
+    lv_obj_t *drawer = ui.pages[UI_PAGE_FIRMWARE];
+    lv_obj_set_style_bg_opa(drawer, LV_OPA_TRANSP, 0);
+    ui.firmware_shade = ui_rect(drawer, UI_FIRMWARE_WIDTH, 0, 240 - UI_FIRMWARE_WIDTH, 240, Color_OFF);
+    lv_obj_set_style_bg_opa(ui.firmware_shade, FIRMWARE_DIM_OPA, 0);
+    ui.firmware_panel = ui_rect(drawer, -UI_FIRMWARE_WIDTH, 0, UI_FIRMWARE_WIDTH, 240, Color_BG);
+    lv_obj_set_clickable(ui.firmware_panel, true); /* Only the exposed area dismisses on tap. */
+    lv_obj_add_event_cb(drawer, request_firmware_close, LV_EVENT_SHORT_CLICKED, NULL);
+    ui_firmware_create(ui.firmware_panel);
+    firmware_snap(false, false);
     lv_indev_set_long_press_time(board->touch, 1000);
     lv_indev_add_event_cb(board->touch, input_event, LV_EVENT_ALL, NULL);
     ui.last_touch_us = esp_timer_get_time();
@@ -529,6 +802,13 @@ void buddy_ui_start(buddy_board_t *board, buddy_ds_poll_fn real_source)
     headset_model_init(&ui.headset);
     ui.git_push = (git_push_t){0};
     ui.git_rx_us = 0;
+    ui.air_rx_us = 0;
+    ui.air_quality = demo ? (air_quality_t){.selected = true, .days = {{128, 80, 1}, {74, 220, 2}}} :
+                            (air_quality_t){0};
+    ui.firmware_identity = buddy_device_firmware_identity();
+    ui.firmware_build = (firmware_build_t){0};
+    ui.firmware_seen = ui.release_seen = false;
+    ui.release = (firmware_release_t){0};
     if (demo) mock_source_init(&ui.demo, ui.last_touch_us);
     else buddy_device_dsh_cache_restore(&ui.model, ui.last_touch_us);
     /* The adapter owns all rendering, including first paint. In particular,

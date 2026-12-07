@@ -38,6 +38,8 @@ void app_main(void)
     source = bridge_rx_pop;
 #endif
     buddy_device_start();
+    /* Start the idle worker before BLE and LVGL consume the remaining internal heap. */
+    desk_audio_start();
 #ifdef CONFIG_BUDDY_BRIDGE_BLE
     if (rx_error == ESP_OK) {
         const esp_err_t ble_error = bridge_ble_start();
@@ -52,7 +54,6 @@ void app_main(void)
     ESP_ERROR_CHECK(buddy_board_light(&board, 100));
 #else
     buddy_ui_start(&board, source);
-    desk_audio_start();
 #endif
     esp_lv_adapter_unlock();
     ESP_LOGI("buddy", "UI ready; internal DMA free=%zu max block=%zu",

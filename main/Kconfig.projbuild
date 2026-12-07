@@ -61,4 +61,13 @@ config BUDDY_BOARD_CHECK
         Show RGB/white/black samples and five touch targets. Tap the brightness
         bar to switch between 100% and 20%. Rebuild without this to run M2.
 
+config BUDDY_AUDIO_TEST_INIT_OOM
+    bool "Test audio initialization failure (ESP_ERR_NO_MEM)"
+    default n
+    depends on !BUDDY_BOARD_CHECK
+    help
+        Fail the first speaker initialization after reserving the I2S TX channel.
+        Intended for bench testing that the interface remains usable and silent.
+        Cannot be enabled in a versioned release build.
+
 endmenu

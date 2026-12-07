@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hmac
+import math
 import os
 import re
 import socket
@@ -13,6 +14,9 @@ import time
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .air_quality import AirQualitySource
+from .firmware_release import ReleaseSource
+from .firmware_status import DEFAULT_MANIFEST, FirmwareSource
 from .git_watch import GitAheadSource
 from .headset import HeadsetSource
 from .model import Aggregator
@@ -130,11 +134,25 @@ def watch_stdin(stop, wake):
         wake.set()
 
 
+def _air_coordinate(raw):
+    try:
+        value = float(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError('expected a finite coordinate') from None
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError('expected a finite coordinate')
+    return value
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     add_output_options(parser)
     parser.add_argument("--listen-port", type=int, default=DEFAULT_PORT, help="Loopback HTTP port (default: %(default)s)")
     parser.add_argument("--git-watch-dir", help="Optional local Git worktree root to monitor")
+    parser.add_argument("--air-lat", type=_air_coordinate, help="Optional forecast latitude (requires --air-lon)")
+    parser.add_argument("--air-lon", type=_air_coordinate, help="Optional forecast longitude (requires --air-lat)")
+    parser.add_argument("--firmware-manifest", default=DEFAULT_MANIFEST,
+                        help="Firmware record path (default: %(default)s)")
     parser.add_argument(
         "--lhm-sensor-id", default=os.environ.get(LHM_SENSOR_ENV),
         help=f"Optional legacy CPU temperature SensorId for older firmware (or set {LHM_SENSOR_ENV})",
@@ -146,6 +164,12 @@ def main(argv=None):
     )
     parser.add_argument("--report-ble-status", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if (args.air_lat is None) != (args.air_lon is None):
+        parser.error('--air-lat and --air-lon must be supplied together')
+    try:
+        air_quality = AirQualitySource(args.air_lat, args.air_lon)
+    except ValueError:
+        parser.error('--air-lat must be in -90..90 and --air-lon in -180..180')
     if args.report_ble_status and not args.ble:
         parser.error("--report-ble-status requires --ble")
     if not 1 <= args.listen_port <= 65535:
@@ -180,8 +204,16 @@ def main(argv=None):
 
         headset = HeadsetSource() if sys.platform == 'win32' else None
         git_watch = GitAheadSource(args.git_watch_dir)
+        firmware = FirmwareSource(args.firmware_manifest)
+        release = ReleaseSource()
         publisher = Publisher(sink, sample_pc if sys.platform == 'win32' or temperatures else None,
-                              headset.snapshot if headset else None, git_sample=git_watch.sample)
+                              headset.snapshot if headset else None, git_sample=git_watch.sample,
+                              firmware_sample=firmware.sample, release_sample=release.sample,
+                              air_sample=air_quality.sample)
+        if air_quality.selected:
+            threading.Thread(target=air_quality.poll, args=(stop,), name='air-quality', daemon=True).start()
+        threading.Thread(target=firmware.poll, args=(stop,), name='fw-build', daemon=True).start()
+        threading.Thread(target=release.poll, args=(stop,), name='fw-release', daemon=True).start()
         if args.git_watch_dir:
             threading.Thread(target=git_watch.poll, args=(stop,), name='git-watch', daemon=True).start()
         headset_thread = None

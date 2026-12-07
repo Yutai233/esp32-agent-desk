@@ -354,9 +354,132 @@ static void test_approval_cue(void)
     assert(out.count == 2 && out.inputs[1].kind == DS_FRAME_APPROVAL && out.inputs[1].rx_us == 230);
 }
 
+static void test_firmware_build(void)
+{
+    static const char wire[] = "{\"flashes\":[[\"001122334455\",\"02-29 00:00\"],"
+        "[\"aabbccddeeff\",\"11-30 21:08\"]],\"id\":\"a31f90c2000000000000000000000000"
+        "00000000000000000000000000000001\",\"t\":\"fw.build\"}\n";
+    static const char *const invalid[] = {
+        "{\"t\":\"fw.build\",\"flashes\":[]}\n",
+        "{\"t\":\"fw.build\",\"id\":null}\n",
+        "{\"t\":\"fw.build\",\"id\":\"a31f90c2\",\"flashes\":[]}\n",
+        "{\"t\":\"fw.build\",\"id\":null,\"id\":null,\"flashes\":[]}\n",
+        "{\"t\":\"fw.build\",\"id\":null,\"flashes\":[],\"state\":\"waiting\"}\n",
+        "{\"t\":\"fw.build\",\"id\":null,\"flashes\":null}\n",
+        "{\"t\":\"fw.build\",\"id\":null,\"flashes\":[[\"AA1122334455\",\"11-30 21:08\"]]}\n",
+        "{\"t\":\"fw.build\",\"id\":null,\"flashes\":[[\"001122334455\",\"11-31 21:08\"]]}\n",
+        "{\"t\":\"fw.build\",\"id\":null,\"flashes\":[[\"001122334455\",\"11-30 24:00\"]]}\n",
+        "{\"t\":\"fw.build\",\"id\":null,\"flashes\":[[\"001122334455\",\"11-30 21:08\"],"
+         "[\"001122334455\",\"11-29 08:00\"]]}\n",
+        "{\"t\":\"fw.build\",\"id\":null,\"flashes\":[[\"000000000001\",\"11-30 00:00\"],"
+         "[\"000000000002\",\"11-30 00:00\"],[\"000000000003\",\"11-30 00:00\"],"
+         "[\"000000000004\",\"11-30 00:00\"],[\"000000000005\",\"11-30 00:00\"]]}\n",
+    };
+    bridge_parser_t parser;
+    captured_t out = {0};
+    bridge_parser_init(&parser);
+    for (size_t i = 0; i < sizeof(wire) - 1; ++i) {
+        bridge_parser_feed(&parser, (const uint8_t *)&wire[i], 1, (int64_t)i, capture, &out);
+    }
+    assert(out.count == 1 && out.inputs[0].kind == DS_FRAME_FIRMWARE_BUILD && !out.inputs[0].has_host_time);
+    const firmware_build_t *build = &out.inputs[0].firmware_build;
+    assert(build->has_build && build->sha[0] == 0xa3 && build->sha[31] == 1);
+    assert(build->flash_count == 2 && build->flashes[1].mac[0] == 0xaa && build->flashes[1].mac[5] == 0xff);
+    assert(strcmp(build->flashes[1].time, "11-30 21:08") == 0);
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        feed(&parser, &out, invalid[i], 200);
+        assert(out.count == 1 && parser.stats.invalid == i + 1);
+    }
+    feed(&parser, &out, "{\"t\":\"fw.build\",\"id\":null,\"flashes\":[]}\n", 300);
+    assert(out.count == 2 && !out.inputs[1].firmware_build.has_build && !out.inputs[1].firmware_build.flash_count);
+}
+
+static void test_firmware_release(void)
+{
+    bridge_parser_t parser;
+    captured_t out = {0};
+    bridge_parser_init(&parser);
+    feed(&parser, &out, "{\"checked\":\"12-01 19:57\",\"version\":\"v0.10.0\",\"t\":\"fw.release\",\"status\":\"ok\"}\n", 100);
+    feed(&parser, &out, "{\"t\":\"fw.release\",\"status\":\"checking\",\"version\":null,\"checked\":null}\n", 200);
+    feed(&parser, &out, "{\"t\":\"fw.release\",\"status\":\"none\",\"version\":null,\"checked\":\"02-29 00:00\"}\n", 300);
+    feed(&parser, &out, "{\"t\":\"fw.release\",\"status\":\"error\",\"version\":\"v999.999.999\",\"checked\":\"12-01 19:57\"}\n", 400);
+    assert(out.count == 4 && out.inputs[0].kind == DS_FRAME_FIRMWARE_RELEASE && out.inputs[0].rx_us == 100);
+    assert(out.inputs[0].firmware_release.status == FW_RELEASE_OK && !out.inputs[0].has_host_time);
+    assert(strcmp(out.inputs[0].firmware_release.version, "v0.10.0") == 0);
+    assert(strcmp(out.inputs[0].firmware_release.checked, "12-01 19:57") == 0);
+    assert(out.inputs[1].firmware_release.status == FW_RELEASE_CHECKING && !out.inputs[1].firmware_release.checked[0]);
+    assert(out.inputs[2].firmware_release.status == FW_RELEASE_NONE && !out.inputs[2].firmware_release.version[0]);
+    assert(out.inputs[3].firmware_release.status == FW_RELEASE_ERROR);
+    assert(strcmp(out.inputs[3].firmware_release.version, "v999.999.999") == 0);
+    static const char *const invalid[] = {
+        "{\"t\":\"fw.release\",\"status\":\"ok\",\"version\":null,\"checked\":\"12-01 19:57\"}\n",
+        "{\"t\":\"fw.release\",\"status\":\"ok\",\"version\":\"v0.01.0\",\"checked\":\"12-01 19:57\"}\n",
+        "{\"t\":\"fw.release\",\"status\":\"ok\",\"version\":\"v0.1.0-rc.1\",\"checked\":\"12-01 19:57\"}\n",
+        "{\"t\":\"fw.release\",\"status\":\"none\",\"version\":null,\"checked\":null}\n",
+        "{\"t\":\"fw.release\",\"status\":\"none\",\"version\":\"v0.1.0\",\"checked\":\"12-01 19:57\"}\n",
+        "{\"t\":\"fw.release\",\"status\":\"error\",\"version\":\"v0.1.0\",\"checked\":null}\n",
+        "{\"t\":\"fw.release\",\"status\":\"checking\",\"version\":null,\"checked\":\"12-01 19:60\"}\n",
+        "{\"t\":\"fw.release\",\"status\":\"checking\",\"status\":\"ok\",\"version\":null,\"checked\":null}\n",
+        "{\"t\":\"fw.release\",\"status\":\"checking\",\"version\":null}\n",
+        "{\"t\":\"fw.release\",\"status\":\"checking\",\"version\":null,\"checked\":null,\"id\":null}\n",
+        "{\"t\":\"fw.build\",\"id\":null,\"flashes\":[],\"status\":\"ok\"}\n",
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        feed(&parser, &out, invalid[i], 500);
+        assert(out.count == 4 && parser.stats.invalid == i + 1);
+    }
+}
+
+static void test_air_quality(void)
+{
+    bridge_parser_t parser;
+    captured_t out = {0};
+    bridge_parser_init(&parser);
+    feed(&parser, &out, "{\"aq\": {\"tomorrow\":[74,220,2],\"selected\":true,", 19);
+    feed(&parser, &out, "\"today\": [128, 80, 1],\"ttl\":900}, \"t\":\"air.quality\"}\n", 20);
+    assert(out.count == 1 && out.inputs[0].kind == DS_FRAME_AIR_QUALITY);
+    const air_quality_t *air = &out.inputs[0].air_quality;
+    assert(air->selected && air->ttl_s == 900 && out.inputs[0].rx_us == 20);
+    assert(air->days[0].aqi == 128 && air->days[0].pm25_tenths == 80 && air->days[0].pm25_band == 1);
+    assert(air->days[1].aqi == 74 && air->days[1].pm25_tenths == 220 && air->days[1].pm25_band == 2);
+    assert(!air_quality_fresh(air, 20, 19));
+    assert(air_quality_fresh(air, 20, 900000019));
+    assert(!air_quality_fresh(air, 20, 900000020));
+    assert(air_aqi_band(-1) == 0 && air_aqi_band(0) == 1 && air_aqi_band(50) == 1 && air_aqi_band(51) == 2);
+    assert(air_aqi_band(100) == 2 && air_aqi_band(101) == 3 && air_aqi_band(150) == 3 && air_aqi_band(151) == 4);
+    assert(air_aqi_band(200) == 4 && air_aqi_band(201) == 5 && air_aqi_band(300) == 5 && air_aqi_band(301) == 6);
+    feed(&parser, &out, "{\"t\":\"air.quality\",\"aq\":{\"selected\":false,\"ttl\":0,\"today\":[null,null,null],\"tomorrow\":[null,null,null]}}\n", 21);
+    feed(&parser, &out, "{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":3600,\"today\":[0,null,null],\"tomorrow\":[999,9990,null]}}\n", 22);
+    assert(out.count == 3 && !out.inputs[1].air_quality.selected);
+    assert(out.inputs[1].air_quality.days[0].aqi == AIR_MISSING);
+    assert(out.inputs[2].air_quality.days[1].pm25_band == 0);
+    static const char *const invalid[] = {
+        "{\"t\":\"air.quality\"}",
+        "{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":1,\"today\":[1,null,1],\"tomorrow\":[null,null,null]}}",
+        "{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":1,\"today\":[1,0,0],\"tomorrow\":[null,null,null]}}",
+        "{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":1,\"today\":[1,0,-1],\"tomorrow\":[null,null,null]}}",
+        "{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":1,\"today\":[1000,0,1],\"tomorrow\":[null,null,null]}}",
+        "{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":3601,\"today\":[1,0,1],\"tomorrow\":[null,null,null]}}",
+        "{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":0,\"today\":[1,0,1],\"tomorrow\":[null,null,null]}}",
+        "{\"t\":\"air.quality\",\"aq\":{\"selected\":false,\"ttl\":1,\"today\":[1,0,1],\"tomorrow\":[null,null,null]}}",
+        "{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":1,\"ttl\":2,\"today\":[1,0,1],\"tomorrow\":[null,null,null]}}",
+        "{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":1,\"today\":[1,9991,1],\"tomorrow\":[null,null,null]}}",
+        "{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":1,\"today\":[1,0,1,0],\"tomorrow\":[null,null,null]}}",
+        "{\"t\":\"ping\",\"aq\":{}}",
+    };
+    for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        feed(&parser, &out, invalid[i], 23);
+        feed(&parser, &out, "\n", 23);
+        assert(out.count == 3 && parser.stats.invalid == i + 1);
+    }
+}
+
 int main(void)
 {
+    test_air_quality();
     test_approval_cue();
+    test_firmware_build();
+    test_firmware_release();
     test_git_push();
     test_headset();
     test_pc_metrics();

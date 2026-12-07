@@ -1,1 +1,28 @@
-{"meta":{"title":"Agent-Desk","description":"通过 USB 或 Windows 蓝牙 (BLE)，将 DSH 活动状态发送到 ESP32 屏幕。在「设置 → Agent-Desk」选择连接方式、启动或停止桥接。不发送提示词、工具参数、回答或文件路径。"}}
+{
+  "meta": {
+    "title": "Agent-Desk",
+    "description": "通过 USB 或 Windows 蓝牙 (BLE)，将 DSH 活动状态发送到 ESP32 屏幕。在「设置 → Agent-Desk」选择连接方式、启动或停止桥接。不发送提示词、工具参数、回答或文件路径。"
+  },
+  "airCity": {
+    "label": "空气质量 · 城市",
+    "hint": "可选，默认关闭。搜索只向 Open-Meteo 发送城市输入。选定城市并保存后，运行中的桥接会向 Open-Meteo 发送该城市坐标以查询 AQI。不使用自动定位。",
+    "query": "城市名称",
+    "placeholder": "例如 南京或 Nanjing",
+    "search": "搜索城市",
+    "loading": "正在搜索城市…",
+    "empty": "未找到城市，请尝试其他名称或拼写。",
+    "invalid": "请输入 2–80 个字符的城市名称。",
+    "timeout": "城市搜索超时，请重试。",
+    "error": "无法搜索城市，请重试。",
+    "choose": "请按地区和国家选择城市：",
+    "selected": "已选：{city}",
+    "off": "已关闭 · 未选择城市",
+    "remove": "移除城市",
+    "unsaved": "点击「保存并应用」以确认此修改。",
+    "savePending": "处理中…",
+    "save": "保存并应用",
+    "saved": "已保存",
+    "saveSuccess": "已保存并应用",
+    "separator": " · "
+  }
+}

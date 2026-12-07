@@ -13,6 +13,8 @@ import vm from 'node:vm'
 import { fileURLToPath } from 'node:url'
 
 import { installBridgeApi } from './dsh-relay/api.js'
+import { searchAirCities } from './dsh-relay/air-city.js'
+import { airCityChoices, airSearchReducer, initialAirSearch } from './dsh-relay/client/air-city-state.js'
 import {
   LISTEN_PORT,
   applyPatch,
@@ -48,8 +50,8 @@ test('bridgeArgs builds the python command line', () => {
     ['-m', 'host.bridge', '--listen-port', '9000', '--stop-on-stdin-eof', '--no-serial', '--diagnostics'],
   )
   assert.deepEqual(
-    bridgeArgs({ transport: 'ble', bleAddress: '02:12:34:56:AB:CD', comPort: 'COM7' }, 9000),
-    ['-m', 'host.bridge', '--listen-port', '9000', '--stop-on-stdin-eof', '--ble', '02:12:34:56:AB:CD', '--report-ble-status'],
+    bridgeArgs({ transport: 'ble', bleAddress: '44:BD:8D:77:B4:DA', comPort: 'COM7' }, 9000),
+    ['-m', 'host.bridge', '--listen-port', '9000', '--stop-on-stdin-eof', '--ble', '44:BD:8D:77:B4:DA', '--report-ble-status'],
   )
   assert.ok(bridgeArgs({ transport: 'none', comPort: 'COM7' }).includes('--no-serial'))
 })
@@ -58,7 +60,7 @@ test('applyPatch accepts the settings page payload and rejects bad values', () =
   const base = defaultConfig()
   assert.equal(applyPatch(base, { enabled: true }).enabled, true)
   assert.equal(applyPatch(base, { comPort: ' COM7 ' }).transport, 'usb')
-  assert.equal(applyPatch(base, { transport: 'ble', bleAddress: ' 02:12:34:56:ab:cd ' }).bleAddress, '02:12:34:56:AB:CD')
+  assert.equal(applyPatch(base, { transport: 'ble', bleAddress: ' 44:bd:8d:77:b4:da ' }).bleAddress, '44:BD:8D:77:B4:DA')
   assert.throws(() => applyPatch(base, { transport: 'ble', bleAddress: 'ESP32 Agent Desk' }), /蓝牙地址不合法/)
   assert.throws(() => applyPatch(base, { transport: 'wifi' }), /不支持的连接方式/)
   assert.throws(() => applyPatch(base, { enabled: true, transport: 'usb' }), /请选择 USB 串口/)
@@ -85,6 +87,100 @@ test('Git card setting keeps a selected worktree as a single argument and can be
   assert.throws(() => applyPatch(base, { gitWatchDir: null }), /不合法/)
 })
 
+const aqiCity = { id: 1234, name: '南京', admin: '江苏', country: '中国', lat: 32.0617, lon: 118.7778 }
+
+function providerCity(id = aqiCity.id) {
+  return { id, name: aqiCity.name, admin1: aqiCity.admin, country: aqiCity.country,
+    latitude: aqiCity.lat, longitude: aqiCity.lon, timezone: 'Asia/Shanghai', population: 999 }
+}
+
+test('AQI setting is optional, validates an exact record, and supplies only coordinate flags', () => {
+  const base = defaultConfig()
+  assert.equal(base.airCity, null)
+  const next = applyPatch(base, { airCity: aqiCity })
+  assert.deepEqual(next.airCity, aqiCity)
+  assert.notEqual(next.airCity, aqiCity)
+  assert.deepEqual(applyPatch(next, { diagnostics: true }).airCity, aqiCity)
+  assert.deepEqual(bridgeArgs(next), [...bridgeArgs(base), '--air-lat', '32.0617', '--air-lon', '118.7778'])
+  assert.deepEqual(bridgeArgs(applyPatch(next, { airCity: null })), bridgeArgs(base))
+  assert.deepEqual(bridgeArgs({ ...next, airCity: { ...aqiCity, lat: -0.000000002, lon: 0 } }).slice(-4),
+    ['--air-lat', '-0.000000002', '--air-lon', '0'])
+  for (const candidate of [undefined, '', [], {}, { ...aqiCity, id: 0 }, { ...aqiCity, id: 4.2 },
+    { ...aqiCity, lat: '32.0617' }, { ...aqiCity, lat: 91 }, { ...aqiCity, lon: -181 },
+    { ...aqiCity, lat: NaN }, { ...aqiCity, lon: Infinity }, { ...aqiCity, name: '   ' },
+    { ...aqiCity, name: 'private\ntext' }, { ...aqiCity, country: null }, { ...aqiCity, private: 'raw-query' }]) {
+    assert.throws(() => applyPatch(base, { airCity: candidate }), { message: 'Invalid AQI city selection.' })
+  }
+})
+
+test('AQI settings persist only selected fields and tolerate invalid or old JSON', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'abb-aqi-'))
+  try {
+    const file = path.join(dir, 'config.json')
+    writeConfig({ ...defaultConfig(), airCity: aqiCity, query: 'private', results: [aqiCity] }, file)
+    const disk = JSON.parse(readFileSync(file, 'utf8'))
+    assert.deepEqual(Object.keys(disk).sort(), Object.keys(defaultConfig()).sort())
+    assert.deepEqual(disk.airCity, aqiCity)
+    assert.deepEqual(readConfig(file).airCity, aqiCity)
+    writeFileSync(file, JSON.stringify({ enabled: true, airCity: { ...aqiCity, extra: 'invalid' } }))
+    assert.equal(readConfig(file).enabled, true)
+    assert.equal(readConfig(file).airCity, null)
+    writeFileSync(file, JSON.stringify({ enabled: true }))
+    assert.equal(readConfig(file).airCity, null)
+    writeConfig({ ...defaultConfig(), airCity: null }, file)
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).airCity, null)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('AQI lookup encodes user input at a fixed HTTPS endpoint, bounds results and strips metadata', async () => {
+  const query = '南京 Nanjing &country=wrong/?#'
+  let requested
+  const result = await searchAirCities({ query, language: 'zh', url: 'http://wrong.test', count: 99 }, {
+    fetchImpl: async (url, options) => {
+      requested = { url, options }
+      return Response.json({ results: [providerCity(), providerCity(), { ...providerCity(), id: 'bad' },
+        ...Array.from({ length: 20 }, (_, index) => providerCity(index + 1))] })
+    },
+  })
+  assert.equal(requested.url.origin + requested.url.pathname, 'https://geocoding-api.open-meteo.com/v1/search')
+  assert.deepEqual([...requested.url.searchParams], [['name', query], ['count', '8'], ['language', 'zh'], ['format', 'json']])
+  assert.equal(requested.url.hash, '')
+  assert.equal(requested.options.redirect, 'error')
+  assert.equal(result.status, 'ok')
+  assert.deepEqual(result.cities.map(city => city.id), [1234, 1, 2, 3, 4, 5])
+  assert.deepEqual(result.cities[0], aqiCity)
+})
+
+test('AQI lookup distinguishes empty, invalid, timeout and private upstream errors', async () => {
+  function lookup(fetchImpl, payload = { query: 'Nanjing', language: 'es' }) {
+    return searchAirCities(payload, { fetchImpl, timeoutMs: 10 })
+  }
+  for (const query of ['', 'a', 'a'.repeat(81), 'aa\nbb', null]) {
+    let called = false
+    assert.deepEqual(await lookup(() => { called = true }, { query }), { status: 'invalid', cities: [] })
+    assert.equal(called, false)
+  }
+  assert.equal((await lookup(url => {
+    assert.equal(url.searchParams.get('language'), 'en')
+    return Response.json({})
+  })).status, 'empty')
+  assert.equal((await lookup(() => Response.json({ results: [] }))).status, 'empty')
+  for (const fail of [() => { throw Error('sensitive query') }, () => new Response('sensitive body', { status: 503 }),
+    () => Response.json({ error: true, reason: 'sensitive reason' }), () => Response.json([]),
+    () => new Response('not-json'), () => Response.json({ results: {} }),
+    () => Response.json({ debug: 'a'.repeat(128 * 1024) })]) {
+    assert.deepEqual(await lookup(fail), { status: 'error', cities: [] })
+  }
+  const timeout = await lookup(async (_url, { signal }) => new Promise((resolve, reject) => {
+    // A live HTTP connection would keep the event loop alive while AbortSignal.timeout fires.
+    const keepAlive = setTimeout(resolve, 1000)
+    signal.addEventListener('abort', () => { clearTimeout(keepAlive); reject(signal.reason) }, { once: true })
+  }))
+  assert.deepEqual(timeout, { status: 'timeout', cities: [] })
+})
+
 test('settings survive a round trip; a damaged file falls back to defaults', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'abb-'))
   try {
@@ -93,7 +189,7 @@ test('settings survive a round trip; a damaged file falls back to defaults', () 
       ...defaultConfig(),
       enabled: true,
       transport: 'ble',
-      bleAddress: '02:12:34:56:AB:CD',
+      bleAddress: '44:BD:8D:77:B4:DA',
       comPort: 'COM9',
       diagnostics: true,
       gitWatchDir: path.join(dir, 'local repo'),
@@ -224,7 +320,7 @@ test('Windows BLE supervisor scans and tracks link state until graceful exit', a
     writeFileSync(path.join(pkg, 'ble_scan.py'), `import sys
 from pathlib import Path
 if Path('no-dep').exists(): sys.exit(3)
-print('[{"address":"02:12:34:56:ab:cd","name":"untrusted name"},{"address":"02:12:34:56:AB:CD"}]')
+print('[{"address":"44:bd:8d:77:b4:da","name":"untrusted name"},{"address":"44:BD:8D:77:B4:DA"}]')
 `)
     writeFileSync(path.join(pkg, 'bridge.py'), `import sys
 from pathlib import Path
@@ -235,12 +331,12 @@ print('AGENT_BUDDY_BLE_STATUS:connected', file=sys.stderr)
 sys.stdin.read()
 Path('released').write_text('yes')
 `)
-    await service.save({ projectDir: dir, transport: 'ble', bleAddress: '02:12:34:56:AB:CD' })
+    await service.save({ projectDir: dir, transport: 'ble', bleAddress: '44:BD:8D:77:B4:DA' })
     const scan = service.bleDevices({ python })
     assert.equal(service.bleDevices({ python }), scan)
     assert.throws(() => service.bleDevices({ python: ' ' }), /Python 命令不能为空/)
     assert.equal(service.config.python, defaultConfig().python)
-    assert.deepEqual(await scan, { devices: [{ address: '02:12:34:56:AB:CD', name: 'ESP32 Agent Desk ABCD' }], error: null })
+    assert.deepEqual(await scan, { devices: [{ address: '44:BD:8D:77:B4:DA', name: 'ESP32 Agent Desk B4DA' }], error: null })
     writeFileSync(path.join(dir, 'no-dep'), '')
     assert.match((await service.bleDevices({ python })).error, /当前 Python 未安装蓝牙依赖/)
     await service.save({ enabled: true, python })
@@ -298,7 +394,7 @@ function serviceStub() {
     async save(payload) { this.calls.push(['save', payload]); return { config: payload } },
     async restart() { return { status: { phase: 'running' } } },
     async ports() { return { ports: [], error: null } },
-    async bleDevices() { return { devices: [{ address: '02:12:34:56:AB:CD', name: 'ESP32 Agent Desk ABCD' }], error: null } },
+    async bleDevices() { return { devices: [{ address: '44:BD:8D:77:B4:DA', name: 'ESP32 Agent Desk B4DA' }], error: null } },
   }
 }
 
@@ -314,6 +410,7 @@ test('bridge API registers all routes and answers the owner', async () => {
   const { routes, scope } = harness()
   assert.equal(installBridgeApi(scope, serviceStub()), true)
   assert.deepEqual([...routes.keys()].sort(), [
+    '/api/agent-buddy/air-cities',
     '/api/agent-buddy/ble-devices',
     '/api/agent-buddy/ports',
     '/api/agent-buddy/restart',
@@ -332,7 +429,7 @@ test('bridge API registers all routes and answers the owner', async () => {
   assert.equal(body.result.ok, true)
   assert.deepEqual(body.result.value, { config: { enabled: true }, status: { phase: 'off' } })
   const scan = await (await routes.get('/api/agent-buddy/ble-devices').fetch(envelope())).json()
-  assert.deepEqual(scan.result.value, { devices: [{ address: '02:12:34:56:AB:CD', name: 'ESP32 Agent Desk ABCD' }], error: null })
+  assert.deepEqual(scan.result.value, { devices: [{ address: '44:BD:8D:77:B4:DA', name: 'ESP32 Agent Desk B4DA' }], error: null })
 })
 
 test('bridge API admits only the owner and only a valid envelope', async () => {
@@ -358,6 +455,83 @@ test('bridge API admits only the owner and only a valid envelope', async () => {
     method: 'POST', body: JSON.stringify({ type: 'something-else' }),
   })
   assert.equal((await handler(wrongType)).status, 400)
+})
+
+test('AQI search and settings mutation require an admitted owner and search never saves', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'abb-air-api-'))
+  let requests = 0
+  const file = path.join(dir, 'config.json')
+  const service = createBridgeService({ file, geocodeFetch: async () => {
+    requests += 1
+    return Response.json({ results: [providerCity()] })
+  } })
+  const searchPath = '/api/agent-buddy/air-cities'
+  const savePath = '/api/agent-buddy/save'
+  const statePath = '/api/agent-buddy/state'
+  const query = { query: 'Nanjing', language: 'zh' }
+  try {
+    for (const [peer, expected] of [[{ rejection: 401 }, 401], [{ principal: { kind: 'guest' } }, 403],
+      [{ principal: { kind: 'agent' } }, 403], [{ ...owner, signal: AbortSignal.abort() }, 403]]) {
+      const { scope, routes } = harness(peer)
+      installBridgeApi(scope, service)
+      for (const [path, args] of [[searchPath, query], [savePath, { airCity: aqiCity }], [statePath, {}]]) {
+        assert.equal((await routes.get(path).fetch(envelope(args))).status, expected)
+      }
+    }
+    assert.equal(requests, 0)
+    assert.equal(service.config.airCity, null)
+    const { scope, routes } = harness()
+    installBridgeApi(scope, service)
+    const search = routes.get(searchPath).fetch
+    const response = await search(envelope({ args: query }))
+    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    const body = await response.json()
+    assert.deepEqual(body.result.value, { status: 'ok', cities: [aqiCity] })
+    assert.equal(requests, 1)
+    assert.equal(service.config.airCity, null)
+    assert.throws(() => readFileSync(file), { code: 'ENOENT' })
+    const save = routes.get(savePath).fetch
+    await save(envelope({ airCity: body.result.value.cities[0] }))
+    assert.equal(requests, 1)
+    assert.deepEqual(readConfig(file).airCity, aqiCity)
+    const state = await routes.get(statePath).fetch(envelope())
+    assert.equal(state.headers.get('Cache-Control'), 'no-store')
+    assert.deepEqual((await state.json()).result.value.config.airCity, aqiCity)
+    await save(envelope({ airCity: null }))
+    assert.equal(readConfig(file).airCity, null)
+  } finally {
+    service.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('AQI lookup cancels when its admitted owner ceases to be valid', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'abb-air-abort-'))
+  const peerController = new AbortController()
+  let start
+  const lookupStarted = new Promise(resolve => { start = resolve })
+  const service = createBridgeService({ file: path.join(dir, 'config.json'), geocodeFetch: async (_url, { signal }) => {
+    start(signal)
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('private upstream reason')), { once: true })
+    })
+  } })
+  try {
+    const { scope, routes } = harness({ ...owner, signal: peerController.signal })
+    installBridgeApi(scope, service)
+    const lookup = routes.get('/api/agent-buddy/air-cities').fetch(envelope({ query: 'private query' }))
+    const fetchSignal = await lookupStarted
+    assert.equal(fetchSignal.aborted, false)
+    peerController.abort()
+    assert.equal(fetchSignal.aborted, true)
+    const response = await lookup
+    assert.equal(response.status, 403)
+    assert.equal(await response.text(), 'forbidden')
+    assert.deepEqual(service.status().log, [])
+  } finally {
+    service.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('bridge API unwraps args and turns thrown errors into results', async () => {
@@ -398,8 +572,10 @@ function fakeReact(snapshot) {
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
     useEffect: () => {},
     useRef: value => ({ current: value === undefined ? null : value }),
-    // Render with the snapshot the test passed in instead of driving the store.
-    useSyncExternalStore: () => snapshot,
+    useId: () => 'test-description',
+    useReducer: (_reducer, initial) => [initial, () => {}],
+    // Render with the bridge snapshot and actual injected locale snapshot.
+    useSyncExternalStore: (_subscribe, get) => get().active ? get() : snapshot,
   }
 }
 
@@ -451,7 +627,7 @@ function loadClientBundle() {
 }
 
 /** Mount the plugin exactly like the DSH client loader does (factory + apply). */
-function mountClient(snapshot) {
+function mountClient(snapshot, active = 'zh') {
   const bundle = loadClientBundle()
   try {
     assert.ok(bundle.exposed, 'client bundle must register with the module loader')
@@ -472,8 +648,21 @@ function mountClient(snapshot) {
       },
     }
     const effects = []
+    let dictionaries
+    const locale = {
+      register(namespace, dict) {
+        assert.equal(namespace, 'agent-buddy-air-city')
+        dictionaries = dict
+        return () => { dictionaries = undefined }
+      },
+      bind: () => (key, params = {}) => (dictionaries[active]?.[key] ?? dictionaries.en[key])
+        .replace(/\{(\w+)\}/g, (_, name) => params[name]),
+      subscribe() { return () => {} },
+      getSnapshot() { return { active } },
+    }
+    const services = { slots, connection, locale }
     const ctx = {
-      get: name => (name === 'slots' ? slots : name === 'connection' ? connection : undefined),
+      get: name => services[name],
       effect(fn) { effects.push(fn()) },
     }
     const plugin = bundle.exposed.factory(name => {
@@ -503,7 +692,7 @@ test('Agent-Desk display metadata preserves the installed bundle ID', () => {
 
 test('client bundle registers a settings section and its icon', () => {
   const mounted = mountClient({ phase: 'loading', data: null, error: null, busy: false })
-  assert.equal(mounted.plugin.inject.join(','), 'slots,connection')
+  assert.equal(mounted.plugin.inject.join(','), 'slots,connection,locale')
   assert.equal(mounted.appended.length, 1)
   assert.equal(mounted.appended[0].attributes['data-plugin-css'], '@local/agent-buddy-dsh-relay')
   const section = mounted.registrations.find(entry => entry.definition.name === 'settings.section')
@@ -553,7 +742,7 @@ test('client section renders loading, running and error states', () => {
 })
 
 test('client distinguishes running bridge and authenticated BLE link', () => {
-  const config = { ...defaultConfig(), enabled: true, transport: 'ble', bleAddress: '02:12:34:56:AB:CD' }
+  const config = { ...defaultConfig(), enabled: true, transport: 'ble', bleAddress: '44:BD:8D:77:B4:DA' }
   const status = { phase: 'running', bleSupported: true, pid: 42, port: 8765 }
   const render = patch => renderText(mountClient({ data: { config, status: { ...status, ...patch } } }).section()()).join(' ')
   assert.match(render({ bleLink: 'waiting' }), /PID 42.*蓝牙链路.*等待设备/)
@@ -564,13 +753,48 @@ test('client distinguishes running bridge and authenticated BLE link', () => {
   assert.match(render({}), /PIN 只在 Windows 输入/)
 })
 
+test('AQI field renders the off default and localizes confirmed city labels', () => {
+  const config = { ...defaultConfig(), enabled: false }
+  const snapshot = { data: { config, status: { phase: 'off' } } }
+  const zh = renderText(mountClient(snapshot).section()()).join(' ')
+  assert.match(zh, /空气质量 · 城市.*可选，默认关闭.*搜索城市.*已关闭 · 未选择城市/)
+  const en = renderText(mountClient({ data: { ...snapshot.data, config: { ...config, airCity: aqiCity } } }, 'en').section()()).join(' ')
+  assert.match(en, /Air quality · City.*Open-Meteo.*Search cities.*Selected: 南京 · 江苏 · 中国.*Remove city/)
+})
+
+test('AQI search state discards edited, cleared and out-of-order completions and distinguishes duplicates', () => {
+  const done = revision => ({ type: 'done', revision, result: { status: 'ok', cities: [aqiCity] } })
+  const start = (state, revision, query) => airSearchReducer(state, { type: 'search', revision, query, language: 'zh' })
+  const first = start(initialAirSearch, 1, 'Nanjing')
+  const edit = airSearchReducer(first, { type: 'edit', revision: 2, query: '南京' })
+  assert.equal(airSearchReducer(edit, done(1)), edit)
+  const second = start(edit, 3, '南京')
+  assert.equal(airSearchReducer(second, done(1)), second)
+  const completed = airSearchReducer(second, done(3))
+  assert.equal(completed.status, 'ok')
+  assert.deepEqual(completed.cities, [aqiCity])
+  const cleared = airSearchReducer(completed, { type: 'clear', revision: 4 })
+  assert.equal(airSearchReducer(cleared, done(3)), cleared)
+  assert.deepEqual([cleared.query, cleared.cities], ['', []])
+  const choices = airCityChoices([aqiCity, { ...aqiCity, id: 42, admin: '福建' },
+    { ...aqiCity, id: 43, lat: 33 }], ' · ')
+  assert.deepEqual(choices.map(c => c.label), ['南京 · 江苏 · 中国', '南京 · 福建 · 中国', '南京 · 江苏 · 中国'])
+  assert.notEqual(choices[0].detail, choices[2].detail)
+  assert.equal(choices[1].detail, '')
+})
+
 test('built client bundle matches its sources', () => {
-  const source = readFileSync(new URL('./dsh-relay/client/client-source.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
-  const css = readFileSync(new URL('./dsh-relay/client/ui.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const read = file => readFileSync(new URL(`./dsh-relay/${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const source = read('client/client-source.js')
+  const css = read('client/ui.css')
+  const airState = read('client/air-city-state.js').replace(/^export /gm, '')
+  const dictionaries = Object.fromEntries(['en', 'zh'].map(language =>
+    [language, JSON.parse(read(`locale/${language}.json`)).airCity]))
   const expected =
     "window.__ModuleLoader__.load({\n id: '@local/agent-buddy-dsh-relay',\n factory(require) {\n" +
     ' const CSS_TEXT = ' + JSON.stringify(css) + ';\n' +
-    source + '\n }\n});\n'
+    ' const AIR_LOCALES = ' + JSON.stringify(dictionaries) + ';\n' +
+    airState + '\n' + source + '\n }\n});\n'
   const built = readFileSync(new URL('./dsh-relay/client/client.js', import.meta.url), 'utf8')
   assert.equal(built, expected, 'run `node host/dsh-relay/client/build.mjs` after editing the client')
 })

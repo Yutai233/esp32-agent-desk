@@ -7,7 +7,7 @@
  * envelope (the same contract the bundled daily-report plugin uses).
  */
 const API = 'agent-buddy/'
-const METHODS = ['state', 'save', 'restart', 'ports', 'ble-devices']
+const METHODS = ['state', 'save', 'restart', 'ports', 'ble-devices', 'air-cities']
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -50,9 +50,26 @@ function makeHandler(connection, service, method) {
     let payload = message.payload
     if (isObject(payload) && Object.keys(payload).length === 1 && isObject(payload.args)) payload = payload.args
 
+    // Admission can expire while reading the body. The city route is the only
+    // operation here that sends owner-submitted content beyond this host.
+    if (!isUserPeer(admission.peer)) return new Response('forbidden', { status: 403 })
+    const args = isObject(payload) ? payload : {}
+    if (method === 'air-cities') {
+      let value
+      try {
+        value = await service.airCities(args, request.signal, admission.peer.signal)
+      } catch {
+        value = { status: 'error', cities: [] }
+      }
+      if (!isUserPeer(admission.peer)) return new Response('forbidden', { status: 403 })
+      return Response.json({ type: 'server-response', rpcId: message.rpcId, result: { ok: true, value } }, {
+        headers: { 'Cache-Control': 'no-store' },
+      })
+    }
+
     let result
     try {
-      result = { ok: true, value: await dispatch(service, method, isObject(payload) ? payload : {}) }
+      result = { ok: true, value: await dispatch(service, method, args) }
     } catch (error) {
       result = {
         ok: false,
@@ -63,7 +80,9 @@ function makeHandler(connection, service, method) {
         },
       }
     }
-    return Response.json({ type: 'server-response', rpcId: message.rpcId, result })
+    return Response.json({ type: 'server-response', rpcId: message.rpcId, result }, {
+      headers: { 'Cache-Control': 'no-store' },
+    })
   }
 }
 

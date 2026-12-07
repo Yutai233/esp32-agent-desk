@@ -38,6 +38,7 @@ typedef struct {
 static nvs_handle_t store;
 static QueueHandle_t cache_queue, rtc_queue;
 static ds_cache_t boot_cache; /* Immutable after startup; read by the UI. */
+static rtc_anchor_t boot_rtc; /* Read before BLE and UI consume internal RAM. */
 static bool seen_host_time;   /* UI task only. */
 static uint32_t checkpoint_sequence; /* UI task only. */
 static bool rtc_synchronized, rtc_error_logged; /* Device task only. */
@@ -55,6 +56,10 @@ static bool plausible_rtc(int64_t epoch_s)
 
 void buddy_dsh_cache_start(bool storage_ready)
 {
+    /* The first wall-clock read lazily allocates Newlib's time mutex in
+     * internal RAM. Do this before the BLE stack and LVGL build the UI. */
+    boot_rtc.rx_us = esp_timer_get_time();
+    boot_rtc.epoch_s = (int64_t)time(NULL);
     rtc_queue = xQueueCreate(1, sizeof(rtc_anchor_t));
     if (!rtc_queue) ESP_LOGW(TAG, "RTC synchronization unavailable");
     if (!storage_ready) return;
@@ -87,12 +92,14 @@ void buddy_dsh_cache_start(bool storage_ready)
 void buddy_dsh_cache_restore(dsh_model_t *model, int64_t now_us)
 {
     if (!boot_cache.flags) return;
-    const int64_t rtc = (int64_t)time(NULL);
-    /* A power-on reset leaves the RTC in 1970. Allow the one-second
-     * rounding lag from sync_rtc(), but never regress behind the checkpoint. */
+    /* A power-on reset leaves the RTC in 1970. Advance a valid boot reading
+     * with monotonic time; allow one second of rounding behind the checkpoint. */
     int64_t retained = 0;
-    if (plausible_rtc(rtc) && rtc >= boot_cache.clock_epoch_s - 1) {
-        retained = rtc < boot_cache.clock_epoch_s ? boot_cache.clock_epoch_s : rtc;
+    if (plausible_rtc(boot_rtc.epoch_s) && now_us >= boot_rtc.rx_us) {
+        const int64_t rtc = boot_rtc.epoch_s + (now_us - boot_rtc.rx_us) / SECOND_US;
+        if (plausible_rtc(rtc) && rtc >= boot_cache.clock_epoch_s - 1) {
+            retained = rtc < boot_cache.clock_epoch_s ? boot_cache.clock_epoch_s : rtc;
+        }
     }
     (void)dsh_model_restore_cache(model, &boot_cache, now_us, retained);
 }

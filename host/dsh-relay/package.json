@@ -1,6 +1,6 @@
 {
   "name": "@local/agent-buddy-dsh-relay",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "Agent-Desk relays DSH activity summaries to an ESP32 display over USB or Windows Bluetooth (BLE).",
@@ -15,10 +15,12 @@
     "index.js",
     "api.js",
     "bridge.js",
+    "air-city.js",
     "metrics.js",
     "usage.js",
     "client/client.js",
     "client/client-source.js",
+    "client/air-city-state.js",
     "client/ui.css",
     "client/build.mjs",
     "cordis.patch.yml",
@@ -32,7 +34,7 @@
     "client": {
       "platform": "web",
       "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-connection", "@deepseek-ai/dsh-client-ui-settings"]
+      "inject": ["@deepseek-ai/dsh-client-connection", "@deepseek-ai/dsh-client-ui-settings", "@deepseek-ai/dsh-client-locale"]
     }
   }
 }

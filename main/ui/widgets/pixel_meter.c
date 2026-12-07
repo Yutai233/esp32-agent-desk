@@ -79,6 +79,26 @@ void ui_meter_reading(lv_draw_buf_t *buf, int value, bool valid, bool percent, i
     }
 }
 
+void ui_meter_aqi_reading(lv_draw_buf_t *buf, int aqi)
+{
+    if (aqi < 100) {
+        ui_meter_reading(buf, aqi, aqi >= 0, false, 0);
+        return;
+    }
+    /* Three digits need a smaller 8×12 raster to keep clear of the ring. */
+    const int digits[] = {aqi / 100, aqi / 10 % 10, aqi % 10};
+    for (unsigned digit = 0; digit < 3; ++digit) {
+        for (unsigned row = 0; row < 12; ++row) {
+            const unsigned bits = buddy_digit_rows[digits[digit]][(row * 7 + 3) / 12];
+            for (unsigned col = 0; col < 8; ++col) {
+                if (bits & (1u << (4 - (col * 5 + 2) / 8))) {
+                    put(buf, 7 + 9 * digit + col, 12 + row, Color_INK);
+                }
+            }
+        }
+    }
+}
+
 void ui_meter_pc_icon(lv_draw_buf_t *buf, pc_metric_t metric, uint16_t color)
 {
     ui_meter_mask(buf, 12, 26, 16, 16, icon_rows[metric], color);

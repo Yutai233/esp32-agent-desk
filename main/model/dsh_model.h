@@ -5,6 +5,8 @@
 #include "pc_model.h"
 #include "headset_model.h"
 #include "git_push.h"
+#include "firmware_release.h"
+#include "air_quality.h"
 
 #define DS_LABEL_CAPACITY 64
 #define DSH_LINK_TTL_US INT64_C(10000000)
@@ -13,6 +15,7 @@
 typedef enum {
     DS_FRAME_PING, DS_FRAME_STATE, DS_FRAME_PC, DS_FRAME_HEADSET, DS_FRAME_GIT_PUSH,
     DS_FRAME_APPROVAL, /* Live cue; consume out of band, not as DSH state. */
+    DS_FRAME_FIRMWARE_BUILD, DS_FRAME_FIRMWARE_RELEASE, DS_FRAME_AIR_QUALITY,
 } ds_frame_kind_t;
 typedef enum { DS_IDLE, DS_WORKING, DS_WAITING, DS_ERROR, DS_DONE } ds_state_t;
 typedef enum { DS_PHASE_UNKNOWN, DS_PHASE_THINKING, DS_PHASE_WORKING, DS_PHASE_COMPACTING } ds_phase_t;
@@ -53,7 +56,12 @@ typedef struct {
     ds_metrics_t metrics;
     pc_update_t pc;
     headset_update_t headset;
-    git_push_t git_push;
+    union { /* Independent, mutually exclusive snapshots. */
+        git_push_t git_push;
+        firmware_build_t firmware_build;
+        firmware_release_t firmware_release;
+        air_quality_t air_quality;
+    };
 } ds_input_t;
 
 typedef struct {

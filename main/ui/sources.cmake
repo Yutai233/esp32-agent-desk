@@ -6,7 +6,9 @@ set(BUDDY_UI_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/widgets/pc_card.c"
     "${CMAKE_CURRENT_LIST_DIR}/widgets/pixel_meter.c"
     "${CMAKE_CURRENT_LIST_DIR}/widgets/headset_card.c"
+    "${CMAKE_CURRENT_LIST_DIR}/widgets/air_quality_card.c"
     "${CMAKE_CURRENT_LIST_DIR}/widgets/git_push_card.c"
+    "${CMAKE_CURRENT_LIST_DIR}/widgets/wooden_fish_card.c"
     "${CMAKE_CURRENT_LIST_DIR}/ui_clock.c"
     "${CMAKE_CURRENT_LIST_DIR}/ds_view.c"
     "${CMAKE_CURRENT_LIST_DIR}/widgets/primitives.c"
@@ -24,4 +26,5 @@ set(BUDDY_UI_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/pages/connection.c"
     "${CMAKE_CURRENT_LIST_DIR}/pages/power.c"
     "${CMAKE_CURRENT_LIST_DIR}/pages/standby.c"
+    "${CMAKE_CURRENT_LIST_DIR}/pages/firmware.c"
 )

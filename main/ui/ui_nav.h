@@ -9,6 +9,7 @@ typedef enum {
     UI_PAGE_STANDBY,
     UI_PAGE_OFF,
     UI_PAGE_DEVICES,
+    UI_PAGE_FIRMWARE,
     UI_PAGE_COUNT
 } ui_page_id_t;
 

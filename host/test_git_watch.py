@@ -165,7 +165,8 @@ class GitWatchTests(unittest.TestCase):
                 bridge.WindowsSampler.return_value.sample.return_value = {}
                 sink.ensure.side_effect = [True, KeyboardInterrupt]
                 self.assertEqual(bridge.main(['--no-serial', *extra]), 0)
-                self.assertEqual(sink.send.call_args.args[0], expected)
+                self.assertEqual([call.args[0] for call in sink.send.call_args_list
+                                  if call.args[0]['t'] == 'git.push'], [expected])
                 workers = [call for call in thread.call_args_list if call.kwargs['name'] == 'git-watch']
                 self.assertEqual(len(workers), int(expected == UNKNOWN))
                 if workers:

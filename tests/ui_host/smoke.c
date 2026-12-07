@@ -9,6 +9,8 @@
 #include "audio/desk_audio.h"
 #include "bridge_connection.h"
 #include "bridge_protocol.h"
+#include "fonts/pixel_font.h"
+#include "pages/firmware.h"
 #include "pages/home.h"
 #include "whale/whale_bubble_texts.h"
 #include "widgets/header.h"
@@ -20,6 +22,7 @@ static uint32_t now_ms;
 static bool down;
 static lv_point_t point;
 static unsigned brightness = 100, flushes, off_calls, on_calls;
+static int32_t flush_rightmost;
 static bool display_on = true;
 static buddy_power_t power = {.percent = -1};
 static buddy_prefs_t saved;
@@ -74,6 +77,11 @@ static bool replay_poll(ds_input_t *out)
 }
 
 buddy_power_t buddy_device_power(void) { return power; }
+firmware_identity_t buddy_device_firmware_identity(void)
+{
+    return (firmware_identity_t){.sha = {0xa3, 0x1f, 0x90, 0xc2, [31] = 0x01}, .has_sha = true,
+                                 .mac = {0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}, .has_mac = true, .version = "v0.2.0"};
+}
 buddy_prefs_t buddy_device_prefs(void)
 {
     buddy_prefs_t prefs = buddy_prefs_default();
@@ -146,6 +154,7 @@ static void flush(lv_display_t *disp, const lv_area_t *area, uint8_t *data)
         memcpy(&framebuffer[y][area->x1], data, bytes);
     }
     ++flushes;
+    if (area->x2 > flush_rightmost) flush_rightmost = area->x2;
     lv_display_flush_ready(disp);
 }
 
@@ -183,9 +192,10 @@ static void page_is(int index)
     lv_obj_t *screen = lv_screen_active();
     for (int i = 0; i < UI_PAGE_COUNT; ++i) {
         lv_obj_t *page = lv_obj_get_child(screen, i);
-        if (!page || lv_obj_is_hidden(page) != (i != index))
+        const bool hidden = i != index && !(index == UI_PAGE_FIRMWARE && i == UI_PAGE_HOME);
+        if (!page || lv_obj_is_hidden(page) != hidden)
             fprintf(stderr, "Expected page %d at %u ms; incorrect visibility of page %d\n", index, (unsigned)now_ms, i);
-        assert(page && lv_obj_is_hidden(page) == (i != index));
+        assert(page && lv_obj_is_hidden(page) == hidden);
     }
 }
 
@@ -741,6 +751,7 @@ static void bridge_wake_case(void)
     advance(5000);
     page_is(UI_PAGE_STANDBY);
     assert(display_on && brightness == 20);
+    expect_text("等待校时");
     feed_wire("{\"t\":\"pc\",\"cpu\":100,\"gpu_temp\":90}\n");
     advance(100);
     page_is(UI_PAGE_STANDBY);
@@ -967,6 +978,12 @@ static unsigned count_color(uint16_t color, int x0, int y0, int x1, int y1)
     return count;
 }
 
+static void expect_blank_standby_footer(void)
+{
+    const int top = UI_PX(180); /* Below both flip cards and their shadows. */
+    assert(count_color(Color_STANDBY_BG, 0, top, SIDE, SIDE) == SIDE * (SIDE - top));
+}
+
 /* 下拉提示条的顶边（面板落在 y=36 逻辑 = 72 物理，描边宽 2 物理像素）。 */
 static bool bubble_edge_is(uint32_t rgb565)
 {
@@ -1035,6 +1052,7 @@ static void flip_case(bool snapshots)
     touch(false, 100, 100, 100);
     advance(59900 - now_ms);
     page_is(UI_PAGE_STANDBY);
+    expect_blank_standby_footer();
     snapshot(snapshots, "flip-before.ppm");
 
     uint16_t old[180][200];
@@ -1140,15 +1158,68 @@ static void test_offline_cache(void)
     advance(100);
     page_is(UI_PAGE_STANDBY);
     expect_text("11月21日 周六"); /* Corrects to the host's time, even backwards. */
-    expect_text("桥接校时");
+    expect_blank_standby_footer();
     assert(cache_time_syncs == 1 && cache_checkpoints == 0);
     advance(10100);
     page_is(UI_PAGE_STANDBY);
-    expect_text("离线走时");
+    expect_blank_standby_footer();
     assert(cache_checkpoints == 1);
     assert(simulated_cache.state_local_s == INT64_C(1795268700) + 8 * 3600 + 8095);
     assert(simulated_cache.clock_epoch_s == INT64_C(1795268700));
     puts("PASS: cached offline detail, estimated clock crossed midnight, host recalibration and holdover");
+}
+
+static void air_quality_case(bool snapshots)
+{
+    power = buddy_power_decode(0x28, 0x20, 78);
+    tap(21, 18);
+    swipe_at(218, 64, 57);
+    advance(350);
+    tap(132, 57);
+    expect_text("可选卡片");
+    expect_text("空气质量");
+    tap(175, 206);
+    tap(60, 215);
+    assert(saves == 1 && saved.home_cards[2] == BUDDY_CARD_AIR_QUALITY);
+    tap(21, 18);
+    page_is(UI_PAGE_HOME);
+    expect_text("今日");
+    expect_text("未选");
+    expect_text("--");
+    feed_wire("{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":3,\"today\":[128,80,1],\"tomorrow\":[74,220,2]}}\n");
+    advance(100);
+    expect_text("敏感");
+    expect_text("8");
+    assert(pixel(173, 223) == Color_ACCENT);
+    snapshot(snapshots, "home-air-quality-today.ppm");
+    swipe_at(203, 139, 197);
+    page_is(UI_PAGE_HOME);
+    expect_text("明日");
+    expect_text("中等");
+    expect_text("22");
+    assert(pixel(180, 223) == Color_ACCENT);
+    snapshot(snapshots, "home-air-quality-tomorrow.ppm");
+    swipe_at(203, 139, 197);
+    page_is(UI_PAGE_HOME);
+    expect_text("明日");
+    swipe_at(139, 203, 197);
+    page_is(UI_PAGE_HOME);
+    expect_text("今日");
+    advance(3100);
+    expect_text("暂无");
+    expect_text("--");
+    feed_wire("{\"t\":\"air.quality\",\"aq\":{\"selected\":true,\"ttl\":60,\"today\":[999,9989,null],\"tomorrow\":[null,null,null]}}\n");
+    advance(100);
+    expect_text("危险");
+    expect_text("998.9");
+    snapshot(snapshots, "home-air-quality-wide.ppm");
+    feed_wire("{\"t\":\"air.quality\",\"aq\":{\"selected\":false,\"ttl\":0,\"today\":[null,null,null],\"tomorrow\":[null,null,null]}}\n");
+    advance(100);
+    expect_text("未选");
+    assert(!contains_text(lv_screen_active(), "998.9"));
+    swipe_at(106, 40, 197);
+    page_is(UI_PAGE_DETAIL);
+    puts("PASS: AQI slot selection, today/tomorrow gestures, TTL expiry, and clearing");
 }
 
 static void cards_case(bool snapshots)
@@ -1182,7 +1253,7 @@ static void cards_case(bool snapshots)
 
     touch(true, 58, 218, 80);
     touch(true, 58, 183, 40);
-    touch(true, 58, 148, 60);
+    touch(true, 58, 148, 220); /* Settle at this offset instead of flinging to the last row. */
     touch(false, 58, 148, 300);
     assert(saves == 0); /* Scrolling the choices is not a selection. */
     tap(174, 115);
@@ -1244,6 +1315,278 @@ static void cards_case(bool snapshots)
     assert(saved.home_cards[0] == BUDDY_CARD_HEADSET && saved.home_cards[1] == BUDDY_CARD_BALANCE &&
            saved.home_cards[2] == BUDDY_CARD_TOKENS);
     puts("PASS: scrollable card settings, slot swaps, immediate home updates and cached/zero metrics");
+}
+
+static void hold_stack_slot(int y)
+{
+    touch(true, 175, y, 1100);
+    touch(false, 175, y, 100);
+    page_is(UI_PAGE_SETTINGS);
+    expect_text("堆叠卡片");
+}
+
+static void stack_case(bool snapshots)
+{
+    page_is(UI_PAGE_HOME);
+    tap(21, 18);
+    swipe_at(218, 64, 57);
+    advance(350);
+    tap(132, 57);
+    expect_text("长按可设置堆叠卡片");
+    hold_stack_slot(128);
+    expect_text("主页槽位 1");
+    expect_text("1 / 3 张");
+    assert(saves == 0);
+    tap(120, 132);
+    expect_text("选择未分配的卡片");
+    assert(!contains_text(lv_screen_active(), "堆叠卡片"));
+    tap(20, 18);
+    expect_text("堆叠卡片");
+    tap(120, 132);
+    tap(100, 83); /* AQI, first globally unassigned card. */
+    assert(saves == 1 && saved.stack_slot == 0 && saved.stack_count == 1);
+    assert(buddy_home_slot_card(&saved, 0, 1) == BUDDY_CARD_AIR_QUALITY);
+    tap(120, 172);
+    tap(100, 122); /* Token, second remaining choice. */
+    assert(saves == 2 && saved.stack_count == 2);
+    assert(buddy_home_slot_card(&saved, 0, 2) == BUDDY_CARD_TOKENS);
+    assert(!contains_text(lv_screen_active(), "+ 添加卡片"));
+    tap(157, 133); /* Move AQI to first. */
+    assert(saves == 3 && saved.home_cards[0] == BUDDY_CARD_AIR_QUALITY);
+    expect_text("默认显示");
+    snapshot(snapshots, "stack-editor.ppm");
+    tap(201, 218);
+    expect_text("堆叠 · 3 张");
+    expect_text("已设置堆叠卡片");
+    assert(!contains_text(lv_screen_active(), "长按可设置堆叠卡片"));
+    snapshot(snapshots, "stack-settings.ppm");
+    const unsigned ticks_before_blocked_hold = sound_requests[BUDDY_SOUND_TICK];
+    for (int y = 170; y <= 212; y += 42) {
+        touch(true, 175, y, 1100);
+        touch(false, 175, y, 100);
+        page_is(UI_PAGE_SETTINGS);
+        expect_text("已设置堆叠卡片");
+        assert(!contains_text(lv_screen_active(), "堆叠卡片"));
+        assert(saves == 3 && sound_requests[BUDDY_SOUND_TICK] == ticks_before_blocked_hold);
+    }
+    tap(175, 170); /* A normal short tap can still select another slot. */
+    assert(saves == 3 && sound_requests[BUDDY_SOUND_TICK] == ticks_before_blocked_hold + 1);
+    tap(21, 18);
+    page_is(UI_PAGE_HOME);
+    expect_text("今日");
+    expect_text("未选"); /* Missing AQI data still occupies both of its pages. */
+    assert(pixel(162, 97) == Color_ACCENT);
+    snapshot(snapshots, "stack-home-today.ppm");
+    swipe_at(207, 145, 70);
+    expect_text("明日");
+    assert(pixel(169, 97) == Color_ACCENT);
+    tap(21, 18);
+    tap(21, 18);
+    page_is(UI_PAGE_HOME);
+    expect_text("明日");
+    swipe_at(207, 145, 70);
+    assert(!contains_text(lv_screen_active(), "明日"));
+    assert(pixel(176, 97) == Color_ACCENT);
+    assert(pixel(173, 94) != Color_ACCENT); /* Standalone PC pager suppressed. */
+    swipe_at(207, 145, 70);
+    assert(pixel(183, 97) == Color_ACCENT);
+    swipe_at(207, 145, 70);
+    expect_text("今日 Token");
+    assert(pixel(190, 97) == Color_ACCENT);
+    swipe_at(207, 145, 70);
+    page_is(UI_PAGE_HOME);
+    expect_text("今日 Token");
+    swipe_at(106, 40, 197);
+    page_is(UI_PAGE_DETAIL);
+    tap(65, 23);
+    page_is(UI_PAGE_HOME);
+    expect_text("今日 Token");
+    advance(buddy_device_prefs().idle_seconds * 1000 + 200);
+    page_is(UI_PAGE_STANDBY);
+    tap(110, 120);
+    page_is(UI_PAGE_HOME);
+    expect_text("今日");
+    swipe_at(145, 207, 70);
+    page_is(UI_PAGE_HOME);
+    expect_text("今日");
+    tap(21, 18);
+    expect_text("主页卡片");
+    hold_stack_slot(128);
+    tap(213, 173); /* Remove Token. */
+    tap(213, 133); /* Remove PC. */
+    assert(saves == 5 && saved.stack_slot == BUDDY_STACK_NONE && saved.stack_count == 0);
+    assert(saved.home_cards[0] == BUDDY_CARD_AIR_QUALITY);
+    tap(213, 93); /* Last card cannot be removed. */
+    assert(saves == 5);
+    tap(201, 218);
+    expect_text("长按可设置堆叠卡片");
+    assert(!contains_text(lv_screen_active(), "已设置堆叠卡片"));
+    hold_stack_slot(170);
+    expect_text("主页槽位 2");
+    tap(201, 218);
+    tap(21, 18);
+    expect_text("今日");
+    assert(pixel(173, 95) == Color_ACCENT); /* AQI's standalone pager is restored. */
+    puts("PASS: stack editor, global uniqueness, five-page order, local gestures, standby reset, and collapse");
+}
+
+enum { FISH_X = 124, FISH_Y = 44 + 64 * 2, FISH_BG = 0x10A3, FISH_GOLD = 0xFEB1 };
+
+static void expect_fish_count(unsigned count)
+{
+    /* The number is custom-drawn: compare its RGB565 glyph, not a label/model value. */
+    assert(count < 10);
+    for (int y = 0; y < 14; ++y) {
+        for (int x = 0; x < 10; ++x) {
+            const uint16_t expected = buddy_digit_rows[count][y / 2] & (1u << (4 - x / 2)) ? Color_INK : FISH_BG;
+            const uint16_t actual = pixel(FISH_X + 9 + x, FISH_Y + 28 + y);
+            if (actual != expected) {
+                fprintf(stderr, "Wooden fish count %u at %u ms: pixel (%d,%d) is %04x, expected %04x\n",
+                        count, (unsigned)now_ms, x, y, (unsigned)actual, (unsigned)expected);
+                assert(actual == expected);
+            }
+        }
+    }
+}
+
+static int fish_plus_y(int lane_x)
+{
+    /* Match the + and the 1 in one color, even after the sprite starts fading. */
+    for (int y = 3; y <= 10; ++y) {
+        const uint16_t ink = pixel(FISH_X + lane_x + 2, FISH_Y + y + 3);
+        if (ink == FISH_BG) continue;
+        bool matches = true;
+        for (int row = 0; row < 7; ++row) {
+            for (int col = 0; col < 5; ++col) {
+                if ((row == 3 || (col == 2 && row >= 1 && row <= 5)) &&
+                    pixel(FISH_X + lane_x + col, FISH_Y + y + row) != ink) matches = false;
+                if ((buddy_digit_rows[1][row] & (1u << (4 - col))) &&
+                    pixel(FISH_X + lane_x + 6 + col, FISH_Y + y + row) != ink) matches = false;
+            }
+        }
+        if (matches) return y;
+    }
+    return -1;
+}
+
+static void expect_fish_no_tap(unsigned count)
+{
+    enum { icon_x = FISH_X + 81, icon_y = FISH_Y + 28 };
+    const unsigned ticks = sound_requests[BUDDY_SOUND_TICK];
+    tap(FISH_X + 22, FISH_Y + 17); /* The title is not a hit target. */
+    expect_fish_count(count);
+    touch(true, icon_x, icon_y, 1100);
+    touch(false, icon_x, icon_y, 100);
+    expect_fish_count(count);
+    /* Moving beyond the slop must cancel even if the finger returns to the icon. */
+    touch(true, icon_x, icon_y, 80);
+    touch(true, icon_x, icon_y - 25, 80);
+    touch(true, icon_x, icon_y, 80);
+    touch(false, icon_x, icon_y, 100);
+    page_is(UI_PAGE_HOME);
+    expect_fish_count(count);
+    assert(fish_plus_y(91) < 0 && fish_plus_y(60) < 0);
+    assert(sound_requests[BUDDY_SOUND_TICK] == ticks);
+}
+
+static void wooden_fish_case(void)
+{
+    enum { icon_x = FISH_X + 81, icon_y = FISH_Y + 28 };
+    page_is(UI_PAGE_HOME);
+    tap(21, 18);
+    page_is(UI_PAGE_SETTINGS);
+    swipe_at(218, 64, 57);
+    advance(350);
+    tap(132, 57);
+    expect_text("可选卡片");
+    tap(175, 206); /* Slot 3. */
+    touch(true, 58, 222, 80);
+    touch(true, 58, 182, 60);
+    touch(true, 58, 142, 60);
+    touch(true, 58, 102, 220);
+    touch(false, 58, 102, 150);
+    expect_text("电子木鱼");
+    assert(saves == 0); /* Scrolling to the last choice did not select a card. */
+    tap(58, 216);
+    assert(saves == 1 && saved.home_cards[2] == BUDDY_CARD_WOODEN_FISH);
+    tap(21, 18);
+    page_is(UI_PAGE_HOME);
+    expect_text("今日功德");
+    assert(pixel(icon_x, icon_y) != FISH_BG);
+    expect_fish_count(0);
+
+    unsigned ticks = sound_requests[BUDDY_SOUND_TICK];
+    touch(true, icon_x, icon_y, 80);
+    expect_fish_count(0);
+    assert(sound_requests[BUDDY_SOUND_TICK] == ticks);
+    touch(false, icon_x, icon_y, 60);
+    expect_fish_count(1);
+    assert(sound_requests[BUDDY_SOUND_TICK] == ticks + 1);
+    assert(last_volume[BUDDY_SOUND_TICK] == buddy_device_prefs().sound_volume[BUDDY_SOUND_TICK]);
+    const int first_y = fish_plus_y(91);
+    assert(first_y >= 7 && pixel(FISH_X + 93, FISH_Y + first_y + 3) == FISH_GOLD);
+    advance(220);
+    const int raised_y = fish_plus_y(91);
+    assert(raised_y >= 3 && raised_y < first_y);
+    const uint16_t faded = pixel(FISH_X + 93, FISH_Y + raised_y + 3);
+    assert((faded >> 11) > (FISH_BG >> 11) && (faded >> 11) < (FISH_GOLD >> 11));
+    advance(230);
+    assert(fish_plus_y(91) < 0 && fish_plus_y(60) < 0);
+    expect_fish_count(1);
+
+    expect_fish_no_tap(1);
+    swipe_at(207, 145, icon_y); /* Standalone fish does not take over Home navigation. */
+    page_is(UI_PAGE_DETAIL);
+    tap(65, 23);
+    page_is(UI_PAGE_HOME);
+    expect_fish_count(1);
+    ticks = sound_requests[BUDDY_SOUND_TICK];
+    for (unsigned i = 0; i < 2; ++i) {
+        touch(true, icon_x, icon_y, 40);
+        touch(false, icon_x, icon_y, 40);
+        expect_fish_count(2 + i);
+        assert(sound_requests[BUDDY_SOUND_TICK] == ticks + 1 + i);
+    }
+    assert(fish_plus_y(91) >= 3 && fish_plus_y(60) >= 3);
+    advance(500);
+    assert(fish_plus_y(91) < 0 && fish_plus_y(60) < 0);
+
+    /* Replace the standalone card, then add fish from the stack picker's final row. */
+    tap(21, 18);
+    page_is(UI_PAGE_SETTINGS);
+    expect_text("可选卡片");
+    tap(58, 181); /* Token, immediately above fish in the scrolled list. */
+    assert(saves == 2 && saved.home_cards[2] == BUDDY_CARD_TOKENS);
+    hold_stack_slot(211);
+    tap(120, 132);
+    expect_text("选择未分配的卡片");
+    expect_text("电子木鱼");
+    tap(100, 194);
+    assert(saves == 3 && saved.stack_slot == 2 && saved.stack_count == 1);
+    assert(buddy_home_slot_card(&saved, 2, 1) == BUDDY_CARD_WOODEN_FISH);
+    tap(201, 218);
+    tap(21, 18);
+    page_is(UI_PAGE_HOME);
+    expect_text("今日 Token");
+    swipe_at(207, 145, icon_y);
+    page_is(UI_PAGE_HOME);
+    expect_fish_count(3);
+    expect_fish_no_tap(3);
+    swipe_at(207, 145, icon_y); /* At the last page, left swipe is still local to the stack. */
+    page_is(UI_PAGE_HOME);
+    expect_fish_count(3);
+    swipe_at(190, 232, icon_y); /* Swipe back starting over the fish. */
+    page_is(UI_PAGE_HOME);
+    expect_text("今日 Token");
+    swipe_at(207, 145, icon_y);
+    page_is(UI_PAGE_HOME);
+    expect_fish_count(3);
+    ticks = sound_requests[BUDDY_SOUND_TICK];
+    tap(icon_x, icon_y);
+    expect_fish_count(4);
+    assert(sound_requests[BUDDY_SOUND_TICK] == ticks + 1);
+    assert(fish_plus_y(91) >= 3 && saves == 3); /* Knocks are not layout saves. */
+    puts("PASS: wooden fish selection, standalone and stacked taps/gestures, rapid +1 lanes and fade");
 }
 
 static void expect_home_transport(buddy_transport_t transport)
@@ -1444,6 +1787,140 @@ static void audio_case(void)
     puts("PASS: click feedback, live approval only, completion edges, and independent mute/volume");
 }
 
+static void firmware_frame(const char *sha_start, const char *sha_end, const char *records)
+{
+    char wire[256];
+    const int n = snprintf(wire, sizeof(wire),
+        "{\"t\":\"fw.build\",\"id\":\"%s%054d%s\",\"flashes\":%s}\n", sha_start, 0, sha_end, records);
+    assert(n > 0 && (size_t)n < sizeof(wire));
+    feed_wire(wire);
+    advance(100);
+}
+
+static void firmware_case(bool snapshots)
+{
+    const char *const records = "[[\"010203040506\",\"12-01 00:30\"],[\"aabbccddeeff\",\"11-30 21:08\"]]";
+    const uint16_t home_top = pixel(223, 7);
+    swipe_at(53, 160, 17);  /* Header ribbon takes priority. */
+    swipe_at(145, 230, 70); /* PC carousel takes priority. */
+    page_is(UI_PAGE_HOME);
+    touch(true, 32, 77, 80);
+    touch(true, 95, 77, 80);
+    lv_obj_t *drawer = lv_obj_get_child(lv_screen_active(), UI_PAGE_FIRMWARE);
+    assert(!lv_obj_is_hidden(drawer));
+    assert(pixel(223, 7) == home_top);
+    const unsigned drag_flushes = flushes;
+    flush_rightmost = -1;
+    touch(true, 112, 77, 80);
+    assert(pixel(79, 200) == Color_EDGE && pixel(223, 7) == home_top);
+    assert(flushes > drag_flushes && flush_rightmost < UI_PX(UI_FIRMWARE_WIDTH));
+    touch(true, 32, 77, 80);
+    touch(false, 32, 77, 300);
+    page_is(UI_PAGE_HOME);
+    touch(true, 27, 72, 80);
+    touch(true, 155, 72, 80);
+    touch(false, 155, 72, 70);
+    assert(pixel(223, 7) == home_top); /* The opening snap is still undimmed. */
+    advance(300);
+    page_is(UI_PAGE_FIRMWARE);
+    expect_text("本地固件");
+    expect_text("线上固件");
+    expect_text("实机版本");
+    expect_text("线上最新版");
+    expect_text("上次成功检查");
+    expect_text("v0.2.0");
+    expect_text("离线");
+    assert(!contains_text(drawer, "电脑最近编译"));
+    feed_wire("{\"t\":\"fw.release\",\"status\":\"checking\",\"version\":null,\"checked\":null}\n");
+    advance(100);
+    expect_text("检查中");
+    feed_wire("{\"t\":\"fw.release\",\"status\":\"none\",\"version\":null,\"checked\":\"12-01 19:54\"}\n");
+    advance(100);
+    expect_text("暂无发布");
+    feed_wire("{\"t\":\"fw.release\",\"status\":\"ok\",\"version\":\"v0.2.0\",\"checked\":\"12-01 19:55\"}\n");
+    advance(100);
+    expect_text("已是最新版");
+    assert(pixel(14, 213) == 0x7F54);
+    feed_wire("{\"t\":\"fw.release\",\"status\":\"ok\",\"version\":\"v0.1.9\",\"checked\":\"12-01 19:56\"}\n");
+    advance(100);
+    expect_text("高于线上");
+    feed_wire("{\"t\":\"fw.release\",\"status\":\"ok\",\"version\":\"v0.10.0\",\"checked\":\"12-01 19:57\"}\n");
+    advance(100);
+    expect_text("有新版本");
+    assert(pixel(14, 213) == 0xF524);
+    snapshot(snapshots, "firmware-online-update.ppm");
+    feed_wire("{\"t\":\"fw.release\",\"status\":\"error\",\"version\":\"v0.10.0\",\"checked\":\"12-01 19:57\"}\n");
+    advance(100);
+    expect_text("检查失败");
+    expect_text("v0.10.0");
+    expect_text("12-01 19:57");
+    swipe_at(50, 132, 18); /* Dragging outward from the local tab must not select it. */
+    expect_text("线上最新版");
+    tap(50, 18);
+    assert(!contains_text(drawer, "线上最新版"));
+    expect_text("电脑最近编译");
+    expect_text("实机当前运行");
+    expect_text("最近烧录");
+    expect_text("离线");
+    expect_text("a31f90c2");
+    assert(pixel(179, 200) == Color_EDGE && pixel(223, 7) != home_top);
+
+    /* Two full hashes can differ even with the same visible prefix. */
+    firmware_frame("a31f90c2", "02", records);
+    expect_text("不一致");
+    expect_text("11-30 21:08");
+    assert(!contains_text(drawer, "12-01 00:30"));
+    assert(pixel(14, 213) == 0xF524);
+    firmware_frame("8b2de774", "01", records);
+    expect_text("8b2de774");
+    expect_text("不一致");
+    snapshot(snapshots, "firmware-mismatch.ppm");
+    firmware_frame("a31f90c2", "01", records);
+    expect_text("一致");
+    assert(pixel(14, 213) == 0x7F54);
+    snapshot(snapshots, "firmware-match.ppm");
+
+    feed_wire("{\"t\":\"fw.build\",\"id\":null,\"flashes\":[[\"010203040506\",\"12-01 00:30\"]]}\n");
+    advance(100);
+    expect_text("未记录");
+    assert(!contains_text(drawer, "11-30 21:08"));
+    assert(pixel(14, 213) == Color_MUTED);
+    firmware_frame("a31f90c2", "01", records);
+    advance((unsigned)(FW_BUILD_TTL_US / 1000));
+    expect_text("离线");
+    expect_text("11-30 21:08"); /* Last known, not marked current. */
+
+    tap(204, 162);
+    advance(300);
+    page_is(UI_PAGE_HOME);
+    assert(pixel(223, 7) == home_top);
+    swipe_at(27, 155, 72);
+    advance(300);
+    page_is(UI_PAGE_FIRMWARE);
+    expect_text("线上最新版"); /* Reopening resets selection to online. */
+    expect_text("离线");
+    expect_text("v0.10.0"); /* Last-known release remains visible. */
+    tap(50, 18);
+    expect_text("电脑最近编译");
+    tap(128, 18);
+    expect_text("线上最新版");
+    touch(true, 136, 90, 80);
+    touch(true, 112, 90, 80);
+    assert(pixel(223, 7) == home_top); /* Closing drag immediately undims Home. */
+    touch(false, 112, 90, 300);
+    page_is(UI_PAGE_FIRMWARE);
+    assert(pixel(223, 7) != home_top); /* A canceled close restores the shade. */
+    swipe_at(136, 35, 90);
+    advance(300);
+    page_is(UI_PAGE_HOME);
+    assert(pixel(223, 7) == home_top);
+    swipe_at(105, 36, 79);
+    page_is(UI_PAGE_DETAIL);
+    swipe_at(105, 36, 79);
+    page_is(UI_PAGE_DEVICES);
+    puts("PASS: firmware drawer, full ID compare, per-board flash, freshness, and navigation priority");
+}
+
 int main(int argc, char **argv)
 {
     const bool snapshots = argc == 2 && strcmp(argv[1], "--snapshots") == 0;
@@ -1462,16 +1939,24 @@ int main(int argc, char **argv)
     headset_test = headset_snapshots || (argc == 2 && strcmp(argv[1], "--headset-test") == 0);
     const bool git_snapshots = argc == 2 && strcmp(argv[1], "--git-snapshots") == 0;
     git_test = git_snapshots || (argc == 2 && strcmp(argv[1], "--git-test") == 0);
+    const bool firmware_snapshots = argc == 2 && strcmp(argv[1], "--firmware-snapshots") == 0;
+    const bool firmware_test = firmware_snapshots || (argc == 2 && strcmp(argv[1], "--firmware-test") == 0);
     const bool devices_snapshots = argc == 2 && strcmp(argv[1], "--devices-snapshots") == 0;
     const bool devices_test = devices_snapshots || (argc == 2 && strcmp(argv[1], "--devices-test") == 0);
     const bool cards_snapshots = argc == 2 && strcmp(argv[1], "--cards-snapshots") == 0;
     const bool cards_test = cards_snapshots || (argc == 2 && strcmp(argv[1], "--cards-test") == 0);
+    const bool stack_snapshots = argc == 2 && strcmp(argv[1], "--stack-snapshots") == 0;
+    const bool stack_test = stack_snapshots || (argc == 2 && strcmp(argv[1], "--stack-test") == 0);
+    const bool wooden_fish_test = argc == 2 && strcmp(argv[1], "--wooden-fish-test") == 0;
+    const bool air_snapshots = argc == 2 && strcmp(argv[1], "--aqi-snapshots") == 0;
+    const bool air_test = air_snapshots || (argc == 2 && strcmp(argv[1], "--aqi-test") == 0);
     const bool connection_snapshots = argc == 2 && strcmp(argv[1], "--connection-snapshots") == 0;
     const bool connection_test = connection_snapshots || (argc == 2 && strcmp(argv[1], "--connection-test") == 0);
     const bool bubble_test = argc == 2 && strcmp(argv[1], "--bubble-test") == 0;
     const bool audio_test = argc == 2 && strcmp(argv[1], "--audio-test") == 0;
     live_replay = cache_test || bridge_wake_test || usage_test || toast_snapshot || pc_test || headset_test || git_test ||
-                  devices_test || cards_test || connection_test || bubble_test || audio_test ||
+                  devices_test || cards_test || stack_test || wooden_fish_test || air_test || connection_test ||
+                  bubble_test || audio_test || firmware_test ||
                   (argc == 2 && strcmp(argv[1], "--usb-replay") == 0);
     if (cache_test) {
         dsh_model_t model;
@@ -1526,6 +2011,10 @@ int main(int argc, char **argv)
         git_case(git_snapshots);
         return 0;
     }
+    if (firmware_test) {
+        firmware_case(firmware_snapshots);
+        return 0;
+    }
     if (headset_test) {
         headset_case(headset_snapshots);
         return 0;
@@ -1534,8 +2023,20 @@ int main(int argc, char **argv)
         devices_case(devices_snapshots);
         return 0;
     }
+    if (air_test) {
+        air_quality_case(air_snapshots);
+        return 0;
+    }
     if (cards_test) {
         cards_case(cards_snapshots);
+        return 0;
+    }
+    if (stack_test) {
+        stack_case(stack_snapshots);
+        return 0;
+    }
+    if (wooden_fish_test) {
+        wooden_fish_case();
         return 0;
     }
     if (bubble_test) {

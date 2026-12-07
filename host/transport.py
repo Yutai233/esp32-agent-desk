@@ -14,6 +14,9 @@ from .model import Snapshot
 PING_INTERVAL = 2.0
 PC_INTERVAL = 2.0
 GIT_INTERVAL = 2.0
+FIRMWARE_INTERVAL = 2.0
+RELEASE_INTERVAL = 2.0
+AIR_INTERVAL = 60.0
 STATE_INTERVAL = 5.0
 RECONNECT_INTERVAL = 2.0
 MAX_FRAME = 2048
@@ -67,6 +70,8 @@ def encode_frame(frame):
 class SerialLink:
     """Retries the selected port, never sweeps or opens any other device."""
 
+    write_timeout = 1.0
+
     def __init__(self, port, serial_factory, monotonic=time.monotonic):
         self.port = port
         self._factory = serial_factory
@@ -81,7 +86,7 @@ class SerialLink:
             return False
         handle = None
         try:
-            handle = self._factory(baudrate=BAUD, timeout=0, write_timeout=1)
+            handle = self._factory(baudrate=BAUD, timeout=0, write_timeout=self.write_timeout)
             handle.port = self.port
             handle.dtr = False
             handle.rts = False
@@ -128,6 +133,10 @@ class FrameSink:
     def ensure(self):
         return self.link is None or self.link.ensure()
 
+    @property
+    def air_ttl_reserve(self):
+        return getattr(self.link, 'write_timeout', 0)
+
     def send(self, frame):
         data = encode_frame(frame)
         if self.link is not None and not self.link.send(data):
@@ -144,11 +153,16 @@ class FrameSink:
 
 
 class Publisher:
-    def __init__(self, sink, pc_sample=None, headset_sample=None, git_sample=None):
+    def __init__(self, sink, pc_sample=None, headset_sample=None, git_sample=None, firmware_sample=None,
+                 release_sample=None, air_sample=None):
         self._sink = sink
         self._pc_sample = pc_sample
         self._headset_sample = headset_sample
         self._git_sample = git_sample
+        self._firmware_sample = firmware_sample
+        self._release_sample = release_sample
+        self._air_sample = air_sample
+        self._air_ttl_reserve = getattr(sink, 'air_ttl_reserve', 0)
         self._headset_key = None
         self._headset_conn_at = None
         self._headset_readings = {}
@@ -157,6 +171,11 @@ class Publisher:
         self._state_due = 0.0
         self._pc_due = 0.0
         self._git_due = 0.0
+        self._firmware_due = 0.0
+        self._release_due = 0.0
+        self._last_release = None
+        self._air_due = 0.0
+        self._last_air = None
 
     def tick(self, now, snapshot, take_approval_cue=None):
         if not self._sink.ensure():
@@ -199,6 +218,31 @@ class Publisher:
                 self._reset()
                 return
             self._git_due = now + GIT_INTERVAL
+        if self._firmware_sample is not None and now >= self._firmware_due:
+            if not self._sink.send(self._firmware_sample()):
+                self._reset()
+                return
+            self._firmware_due = now + FIRMWARE_INTERVAL
+        if self._release_sample is not None:
+            release = self._release_sample()
+            if release != self._last_release or now >= self._release_due:
+                if not self._sink.send(release):
+                    self._reset()
+                    return
+                self._last_release = release
+                self._release_due = now + RELEASE_INTERVAL
+        if self._air_sample is not None:
+            # Sample just before send: earlier BLE writes can block. A changing
+            # TTL alone does not warrant a write on each publisher tick.
+            air = self._air_sample(self._air_ttl_reserve)
+            aq = air['aq']
+            key = (aq['selected'], aq['today'], aq['tomorrow'])
+            if key != self._last_air or now >= self._air_due:
+                if not self._sink.send(air):
+                    self._reset()
+                    return
+                self._last_air = key
+                self._air_due = now + AIR_INTERVAL
 
     def _publish_headset(self, now, headset):
         state = headset.conn.value if now - headset.conn.at <= 3 else 'unknown'
@@ -234,6 +278,11 @@ class Publisher:
         self._state_due = 0.0
         self._pc_due = 0.0
         self._git_due = 0.0
+        self._firmware_due = 0.0
+        self._release_due = 0.0
+        self._last_release = None
+        self._air_due = 0.0
+        self._last_air = None
 
 
 def wait_for_link(sink, timeout=25):

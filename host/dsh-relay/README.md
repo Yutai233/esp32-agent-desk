@@ -14,7 +14,8 @@ After a DSH restart (the client half is only picked up when the loader entry is 
 - **诊断日志** — adds `--diagnostics`, so the bridge echoes frames to the log panel.
 - **Python 命令** — interpreter or full path used to spawn `host.bridge`.
 - **待推送卡 · Git 仓库** — optional absolute path to a local Git worktree root; leave blank to disable. If the bridge is enabled, saving a changed path restarts it. The card only compares against the locally known upstream, without fetching or pushing. The device needs firmware with support for the third home slot's Git card.
-- **保存并应用** / **重启桥接** — apply the draft, or restart the running child.
+- **空气质量 · 城市** — off by default. Search by city name (Chinese or Latin spelling), select an explicit result by region/country, and click **保存并应用**. Select **移除城市** and save to turn it off. On the device, add **空气质量** via **设置 → 卡片**. The board shows modeled U.S. AQI and PM2.5 (µg/m³), not station readings. Update the firmware, bundle and Python bridge together; on Windows, reinstall the Python requirements to add `tzdata`. See [AQI calculation and availability](<../README.md#34-主页空气质量预报>).
+- **保存并应用** / **重启桥接** — save the draft and apply it to the bridge when enabled, or restart the running child.
 
 The page shows the bridge process and BLE link separately. **已连接** means the board acknowledged an authenticated GATT write, not merely that the bridge process started.
 
@@ -42,7 +43,8 @@ Settings live outside the Cordis profile patch in a plain JSON file so the bridg
   "python": "python",
   "projectDir": "E:\\ESP\\esp32_project\\ESP32_Agent_Desk",
   "diagnostics": false,
-  "gitWatchDir": ""
+  "gitWatchDir": "",
+  "airCity": null
 }
 ```
 
@@ -51,7 +53,7 @@ Settings live outside the Cordis profile patch in a plain JSON file so the bridg
 ## Spawned command
 
 ```text
-python -m host.bridge --listen-port 8765 --stop-on-stdin-eof [--port COM7 | --ble AA:BB:CC:DD:EE:FF --report-ble-status | --no-serial] [--diagnostics] [--git-watch-dir <worktree>]
+python -m host.bridge --listen-port 8765 --stop-on-stdin-eof [--port COM7 | --ble AA:BB:CC:DD:EE:FF --report-ble-status | --no-serial] [--diagnostics] [--git-watch-dir <worktree>] [--air-lat <latitude> --air-lon <longitude>]
 ```
 
 The child receives a stdin pipe. Disabling the bridge or exiting DSH closes the pipe, so the child can release BLE before exiting. The supervisor refuses to replace anything already listening on `127.0.0.1:8765` (for example a manually started bridge) and says so on the settings page.
@@ -59,5 +61,7 @@ The child receives a stdin pipe. Disabling the bridge or exiting DSH closes the 
 ## Privacy
 
 The relay never sends prompts, messages, answers, tool arguments or results, paths, raw identifiers, model names, credentials or wallet identifiers. It uses random session aliases and in-process keyed call correlation. With `metrics` enabled, the only additional values transmitted are the profile’s local-day token total, and one DeepSeek balance in minor units plus its currency. These are sent only to the loopback bridge; nothing is logged or replayed.
+
+AQI is separate from the event relay. An explicit search sends the typed city name to [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api). Saving applies the selected city; if the bridge is enabled, it sends the selected coordinates to the [Air Quality API](https://open-meteo.com/en/docs/air-quality-api). This feature does not infer location or fetch a forecast when no city is selected. The local JSON stores only the selected city record, not search history, and the board receives readings, availability, and expiry—no city name or coordinates.
 
 This bundle is version-pinned to the DSH event APIs it was authored against (`0.2.2-rc.5`).

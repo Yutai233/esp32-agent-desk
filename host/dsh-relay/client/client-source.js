@@ -6,7 +6,7 @@
 // plain DOM styled with DSH theme tokens.
 const React = require('react');
 const h = React.createElement;
-const { useState, useEffect, useRef, useSyncExternalStore } = React;
+const { useState, useEffect, useId, useReducer, useRef, useSyncExternalStore } = React;
 
 const CSS_ID = '@local/agent-buddy-dsh-relay';
 
@@ -74,6 +74,7 @@ function makeStore(connection) {
     },
     async ports() { return await call('ports'); },
     async bleDevices(python) { return await call('ble-devices', { python }); },
+    async airCities(query, language) { return await call('air-cities', { query, language }); },
   };
 }
 
@@ -117,14 +118,77 @@ function SectionIcon({ size }) {
 
 /* -------------------------------------------------------------- section */
 
-function BridgeSection({ store }) {
+function AirCityField({ store, t, active, city, changed, pending, onChoose }) {
+  const language = /^zh(?:-|$)/i.test(active) ? 'zh' : 'en';
+  const hintId = useId();
+  const [search, dispatch] = useReducer(airSearchReducer, initialAirSearch);
+  const sequence = useRef(0);
+  const searchInput = useRef(null);
+  useEffect(() => () => { sequence.current += 1; }, []);
+  const status = search.language === language ? search.status : 'idle';
+  const searchDisabled = pending || status === 'loading' || search.query.trim().length < 2;
+
+  async function submitSearch() {
+    if (searchDisabled) return;
+    const query = search.query.trim();
+    const revision = ++sequence.current;
+    dispatch({ type: 'search', revision, query: search.query, language });
+    let result;
+    try { result = await store.airCities(query, language); }
+    catch { result = { status: 'error' }; }
+    if (revision === sequence.current) dispatch({ type: 'done', revision, result });
+  }
+
+  function choose(nextCity) {
+    if (pending) return;
+    dispatch({ type: 'clear', revision: ++sequence.current });
+    onChoose(nextCity);
+    searchInput.current?.focus();
+  }
+
+  const isError = ['invalid', 'error', 'timeout'].includes(status);
+  return h(Field, {
+    label: t('label'), hint: t('hint'), hintId,
+    control: h('div', { className: 'abb-inline abb-air-search' },
+      h('input', { ref: searchInput, className: 'abb-input', value: search.query, maxLength: 80,
+        placeholder: t('placeholder'), autoComplete: 'off', spellCheck: false, disabled: pending,
+        'aria-label': t('query'), 'aria-describedby': hintId,
+        onChange: e => dispatch({ type: 'edit', query: e.target.value, revision: ++sequence.current }),
+        onKeyDown: e => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+            e.preventDefault();
+            void submitSearch();
+          }
+        } }),
+      h('button', { type: 'button', className: 'abb-btn', disabled: searchDisabled,
+        onClick: submitSearch }, t('search'))),
+    extra: h('div', { className: 'abb-air-details' },
+      h('div', { className: 'abb-air-selected' },
+        h('span', { role: 'status' }, city ? t('selected', { city: airCityLabel(city, t('separator')) }) : t('off')),
+        city ? h('button', { type: 'button', className: 'abb-btn', disabled: pending,
+          onClick: () => choose(null) }, t('remove')) : null),
+      changed ? h('div', { className: 'abb-hint' }, t('unsaved')) : null,
+      h('div', { role: 'status', className: 'abb-hint' + (isError ? ' abb-hint--error' : '') },
+        status === 'idle' ? null : t(status === 'ok' ? 'choose' : status)),
+      status === 'ok' ? h('ul', { className: 'abb-air-results', 'aria-label': t('choose') },
+        airCityChoices(search.cities, t('separator')).map(({ city: result, label, detail }) =>
+          h('li', { key: result.id }, h('button', { type: 'button', className: 'abb-btn abb-air-result', disabled: pending,
+            onClick: () => choose(result) }, h('span', null, label),
+            detail ? h('span', { className: 'abb-hint' }, detail) : null)))) : null),
+  });
+}
+
+function BridgeSection({ store, airLocale }) {
   const snap = useSyncExternalStore(store.subscribe, store.get);
+  const { active } = useSyncExternalStore(airLocale.subscribe, airLocale.snapshot);
+  const t = airLocale.t;
   const data = snap.data;
   const config = data && data.config;
   const status = data && data.status;
 
   const [draft, setDraft] = useState(null);
   const [dirty, setDirty] = useState(false);
+  const [airChanged, setAirChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
   const [ports, setPorts] = useState(null);
@@ -164,7 +228,7 @@ function BridgeSection({ store }) {
     setBusy(true);
     setMessage(null);
     try {
-      await store.save({
+      const saved = await store.save({
         enabled: !!draft.enabled,
         transport: output,
         comPort: draft.comPort || '',
@@ -172,9 +236,12 @@ function BridgeSection({ store }) {
         python: draft.python,
         diagnostics: !!draft.diagnostics,
         gitWatchDir: draft.gitWatchDir || '',
+        ...(airChanged ? { airCity: draft.airCity ?? null } : {}),
       });
+      setAirChanged(false);
       setDirty(false);
-      setMessage({ kind: 'ok', text: '已保存并应用' });
+      const bridgeReady = saved.status?.phase === 'running' && saved.status.listening && !saved.status.external;
+      setMessage({ kind: 'ok', text: t(draft.enabled && bridgeReady ? 'saveSuccess' : 'saved') });
     } catch (e) {
       setMessage({ kind: 'error', text: String(e.message || e) });
     } finally {
@@ -334,6 +401,10 @@ function BridgeSection({ store }) {
           onChange: (e) => update('gitWatchDir', e.target.value),
         }),
       }),
+      h(AirCityField, {
+        store, t, active, city: (airChanged ? draft?.airCity : config.airCity) ?? null, changed: airChanged, pending,
+        onChoose: city => { update('airCity', city); setAirChanged(true); },
+      }),
       h(Field, {
         label: '诊断日志',
         hint: '把桥接实际发送的帧打印到下方日志，排查协议时再打开。',
@@ -344,7 +415,7 @@ function BridgeSection({ store }) {
         hint: '默认直接写 python；如果找不到，填写完整路径，例如 C:\\Python314\\python.exe。',
         control: h('input', {
           className: 'abb-input abb-input--wide', value: (draft && draft.python) || '', spellCheck: false,
-          placeholder: 'python', autoComplete: 'off',
+          placeholder: 'python', autoComplete: 'off', disabled: pending,
           onChange: (e) => update('python', e.target.value),
         }),
       })),
@@ -354,7 +425,7 @@ function BridgeSection({ store }) {
 
     h('div', { className: 'abb-actions' },
       h('button', { type: 'button', className: 'abb-btn abb-btn--primary', disabled: pending || !dirty, onClick: submit },
-        busy ? '处理中…' : (dirty ? '保存并应用' : '已保存')),
+        t(busy ? 'savePending' : dirty ? 'save' : 'saved')),
       h('button', { type: 'button', className: 'abb-btn', disabled: pending || dirty || !config.enabled, onClick: restartBridge }, '重启桥接'),
       dirty ? h('span', { className: 'abb-hint' }, '有未保存的修改') : null),
 
@@ -390,13 +461,21 @@ function elapsed(startedAt) {
 /* ----------------------------------------------------------------- plugin */
 
 return {
-  inject: ['slots', 'connection'],
+  inject: ['slots', 'connection', 'locale'],
   apply(ctx) {
     const slots = ctx.get('slots');
     const connection = ctx.get('connection');
-    if (!slots || !connection || typeof connection.rpc?.call !== 'function') {
-      throw new Error('Agent-Desk 桥接插件需要 slots 与 connection 服务');
+    const locale = ctx.get('locale');
+    if (!slots || !connection || typeof connection.rpc?.call !== 'function' || !locale) {
+      throw new Error('Agent-Desk requires slots, connection and locale services');
     }
+    const airNamespace = 'agent-buddy-air-city';
+    ctx.effect(() => locale.register(airNamespace, AIR_LOCALES));
+    const airLocale = {
+      subscribe: fn => locale.subscribe(fn),
+      snapshot: () => locale.getSnapshot(),
+      t: locale.bind(airNamespace),
+    };
     const store = makeStore(connection);
     if (!document.querySelector('style[data-plugin-css="' + CSS_ID + '"]')) {
       ctx.effect(() => {
@@ -409,7 +488,7 @@ return {
     }
     slots.inject('settings.section', () => slots.register({
       name: 'settings.section', id: 'agent-buddy-bridge', order: 46, label: 'Agent-Desk',
-    }, () => h(BridgeSection, { store })));
+    }, () => h(BridgeSection, { store, airLocale })));
     slots.inject('settings.section.icon', () => slots.register({
       name: 'settings.section.icon', id: 'agent-buddy-bridge',
     }, (props) => h(SectionIcon, { size: props && props.size })));

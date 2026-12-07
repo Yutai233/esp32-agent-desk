@@ -17,6 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { fileURLToPath } from 'node:url'
+import { normalizeAirCity, searchAirCities } from './air-city.js'
 
 export const LISTEN_PORT = 8765
 export const LOG_LIMIT = 80
@@ -60,6 +61,7 @@ export function defaultConfig() {
     projectDir: defaultProjectDir(),
     diagnostics: false,
     gitWatchDir: '',
+    airCity: null,
   }
 }
 
@@ -114,6 +116,7 @@ export function readConfig(file = defaultConfigPath()) {
   if ('gitWatchDir' in parsed) {
     try { base.gitWatchDir = normalizeGitWatchDir(parsed.gitWatchDir) } catch { /* leave disabled */ }
   }
+  base.airCity = normalizeAirCity(parsed.airCity) ?? null
   return base
 }
 
@@ -128,9 +131,10 @@ export function writeConfig(config, file = defaultConfigPath()) {
     projectDir: config.projectDir,
     diagnostics: config.diagnostics === true,
     gitWatchDir: config.gitWatchDir || '',
+    airCity: normalizeAirCity(config.airCity) ?? null,
   }, null, 2)}\n`
   const temp = `${file}.${process.pid}.tmp`
-  writeFileSync(temp, body, 'utf8')
+  writeFileSync(temp, body, { encoding: 'utf8', mode: 0o600 })
   renameSync(temp, file)
 }
 
@@ -177,6 +181,11 @@ export function applyPatch(base, patch) {
     next.projectDir = value
   }
   if ('gitWatchDir' in patch) next.gitWatchDir = normalizeGitWatchDir(patch.gitWatchDir)
+  if ('airCity' in patch) {
+    const city = normalizeAirCity(patch.airCity)
+    if (city === undefined) throw fail('Invalid AQI city selection.')
+    next.airCity = city
+  }
   if (next.enabled) validateOutput(next)
   return next
 }
@@ -203,8 +212,14 @@ export function bridgeArgs(config, port = LISTEN_PORT) {
   }
   if (config.diagnostics) args.push('--diagnostics')
   if (config.gitWatchDir) args.push('--git-watch-dir', config.gitWatchDir)
+  const city = normalizeAirCity(config.airCity)
+  if (city) args.push('--air-lat', coordinateArg(city.lat), '--air-lon', coordinateArg(city.lon))
   return args
 }
+
+// Python argparse recognizes negative decimals as values, but not every
+// version accepts negative scientific notation after an option.
+const coordinateArg = value => value.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 17 })
 
 function spawnKeyOf(config, port) {
   return JSON.stringify([config.python, config.projectDir, ...bridgeArgs(config, port)])
@@ -321,8 +336,10 @@ function readVersion() {
  * Owns the single bridge child process. All methods are safe to call repeatedly;
  * `state()` is the only one the settings page needs for polling.
  */
-export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPath() } = {}) {
+export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPath(), geocodeFetch } = {}) {
   let config = readConfig(file)
+  const airLookup = new AbortController()
+  const configSnapshot = () => ({ ...config, airCity: normalizeAirCity(config.airCity) ?? null })
   let child = null
   let bleLink = null
   let scanInFlight = null
@@ -359,11 +376,17 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
     }
   }
 
-  function wire(proc) {
+  function wire(proc, hasAirCity) {
     function streamLines(stream, isStderr) {
       const decoder = new StringDecoder('utf8')
       let buffer = ''
+      let discarding = false
       const line = text => {
+        // In particular, older host.bridge CLIs echo unknown arguments and their values.
+        if (hasAirCity && /--air-(?:lat|lon)\b/.test(text)) {
+          if (text.includes('unrecognized arguments')) pushLog('桥接程序不支持 AQI 设置，请更新 Python 桥接。')
+          return
+        }
         const statusMatch = isStderr && /^AGENT_BUDDY_BLE_STATUS:(waiting|connected|retrying)\r?$/.exec(text)
         if (statusMatch && child === proc && bleLink !== null) bleLink = statusMatch[1]
         else pushLog(text)
@@ -372,17 +395,20 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
         buffer += decoder.write(chunk)
         let index
         while ((index = buffer.indexOf('\n')) >= 0) {
-          line(buffer.slice(0, index))
+          if (!discarding) line(buffer.slice(0, index))
+          discarding = false
           buffer = buffer.slice(index + 1)
         }
         if (buffer.length > 2000) {
-          pushLog(buffer)
+          // Don't log fragments of a long diagnostic that may contain AQI arguments.
+          if (hasAirCity) discarding = true
+          else pushLog(buffer)
           buffer = ''
         }
       })
       stream.on('end', () => {
         buffer += decoder.end()
-        if (buffer) line(buffer)
+        if (buffer && !discarding) line(buffer)
       })
     }
     streamLines(proc.stdout, false)
@@ -453,7 +479,7 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
     }
     child = proc
     bleLink = transportOf(config) === 'ble' ? 'waiting' : null
-    wire(proc)
+    wire(proc, !!config.airCity)
   }
 
   async function stop() {
@@ -497,7 +523,7 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
   async function state() {
     const listening = await probePort(port)
     return {
-      config: { ...config },
+      config: configSnapshot(),
       status: { ...status(), listening, external: listening && !child },
     }
   }
@@ -551,6 +577,13 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
     return result
   }
 
+  function airCities(payload, requestSignal, peerSignal) {
+    return searchAirCities(payload, {
+      fetchImpl: geocodeFetch,
+      signal: AbortSignal.any([airLookup.signal, requestSignal, peerSignal].filter(Boolean)),
+    })
+  }
+
   function startIfEnabled() {
     return enqueue(async () => {
       if (!config.enabled || disposed) return
@@ -566,6 +599,7 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
 
   function dispose() {
     disposed = true
+    airLookup.abort()
     void enqueue(stop)
   }
 
@@ -577,11 +611,12 @@ export function createBridgeService({ port = LISTEN_PORT, file = defaultConfigPa
     restart,
     ports,
     bleDevices,
+    airCities,
     startIfEnabled,
     dispose,
     status,
     get config() {
-      return { ...config }
+      return configSnapshot()
     },
   }
 }

@@ -53,6 +53,21 @@ static struct {
     int64_t rx_us;
     bool pending;
 } git_mailbox;
+static struct {
+    firmware_build_t value;
+    int64_t rx_us;
+    bool pending;
+} fw_mailbox;
+static struct {
+    firmware_release_t value;
+    int64_t rx_us;
+    bool pending;
+} release_mailbox;
+static struct {
+    air_quality_t value;
+    int64_t rx_us;
+    bool pending;
+} air_mailbox;
 static portMUX_TYPE rx_lock = portMUX_INITIALIZER_UNLOCKED;
 
 typedef struct {
@@ -79,6 +94,30 @@ static void enqueue(void *ctx, const ds_input_t *input)
         git_mailbox.value = input->git_push;
         git_mailbox.rx_us = input->rx_us;
         git_mailbox.pending = true;
+        portEXIT_CRITICAL(&rx_lock);
+        return;
+    }
+    if (input->kind == DS_FRAME_FIRMWARE_BUILD) {
+        portENTER_CRITICAL(&rx_lock);
+        fw_mailbox.value = input->firmware_build;
+        fw_mailbox.rx_us = input->rx_us;
+        fw_mailbox.pending = true;
+        portEXIT_CRITICAL(&rx_lock);
+        return;
+    }
+    if (input->kind == DS_FRAME_FIRMWARE_RELEASE) {
+        portENTER_CRITICAL(&rx_lock);
+        release_mailbox.value = input->firmware_release;
+        release_mailbox.rx_us = input->rx_us;
+        release_mailbox.pending = true;
+        portEXIT_CRITICAL(&rx_lock);
+        return;
+    }
+    if (input->kind == DS_FRAME_AIR_QUALITY) {
+        portENTER_CRITICAL(&rx_lock);
+        air_mailbox.value = input->air_quality;
+        air_mailbox.rx_us = input->rx_us;
+        air_mailbox.pending = true;
         portEXIT_CRITICAL(&rx_lock);
         return;
     }
@@ -227,10 +266,22 @@ bool bridge_rx_pop(ds_input_t *out)
     if (!queue) return false;
     if (xQueueReceive(queue, out, 0) == pdPASS) return true;
     portENTER_CRITICAL(&rx_lock);
-    const bool pending = git_mailbox.pending;
-    if (pending) {
+    const bool pending = git_mailbox.pending || fw_mailbox.pending || release_mailbox.pending || air_mailbox.pending;
+    if (git_mailbox.pending) {
         *out = (ds_input_t){.kind = DS_FRAME_GIT_PUSH, .rx_us = git_mailbox.rx_us, .git_push = git_mailbox.value};
         git_mailbox.pending = false;
+    } else if (fw_mailbox.pending) {
+        *out = (ds_input_t){.kind = DS_FRAME_FIRMWARE_BUILD, .rx_us = fw_mailbox.rx_us,
+                            .firmware_build = fw_mailbox.value};
+        fw_mailbox.pending = false;
+    } else if (release_mailbox.pending) {
+        *out = (ds_input_t){.kind = DS_FRAME_FIRMWARE_RELEASE, .rx_us = release_mailbox.rx_us,
+                            .firmware_release = release_mailbox.value};
+        release_mailbox.pending = false;
+    } else if (air_mailbox.pending) {
+        *out = (ds_input_t){.kind = DS_FRAME_AIR_QUALITY, .rx_us = air_mailbox.rx_us,
+                            .air_quality = air_mailbox.value};
+        air_mailbox.pending = false;
     }
     portEXIT_CRITICAL(&rx_lock);
     return pending;

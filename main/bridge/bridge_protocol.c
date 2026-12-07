@@ -307,7 +307,8 @@ static bool balance_history(json_t *j, ds_metrics_t *metrics)
 typedef enum {
     KEY_TYPE, KEY_STATE, KEY_LABEL, KEY_NOW, KEY_TZ, KEY_BI, KEY_DN, KEY_LD,
     KEY_TOK, KEY_BM, KEY_BC, KEY_TH, KEY_BH, KEY_PC_CPU, KEY_PC_RAM, KEY_PC_TEMP,
-    KEY_HEADSET_PCT, KEY_HEADSET_LEVEL, KEY_GIT_AHEAD, KEY_GIT_REPO, KEY_GIT_BRANCH, KEY_UNKNOWN
+    KEY_HEADSET_PCT, KEY_HEADSET_LEVEL, KEY_GIT_AHEAD, KEY_GIT_REPO, KEY_GIT_BRANCH,
+    KEY_AIR, KEY_FW_ID, KEY_FW_FLASHES, KEY_RELEASE_STATUS, KEY_RELEASE_VERSION, KEY_RELEASE_CHECKED, KEY_UNKNOWN
 } json_key_t;
 
 static json_key_t field(const char *token, size_t length)
@@ -320,6 +321,8 @@ static json_key_t field(const char *token, size_t length)
         [KEY_PC_CPU] = "cpu", [KEY_PC_RAM] = "ram", [KEY_PC_TEMP] = "gpu_temp",
         [KEY_HEADSET_PCT] = "pct", [KEY_HEADSET_LEVEL] = "level",
         [KEY_GIT_AHEAD] = "ahead", [KEY_GIT_REPO] = "repo", [KEY_GIT_BRANCH] = "branch",
+        [KEY_AIR] = "aq", [KEY_FW_ID] = "id", [KEY_FW_FLASHES] = "flashes",
+        [KEY_RELEASE_STATUS] = "status", [KEY_RELEASE_VERSION] = "version", [KEY_RELEASE_CHECKED] = "checked",
     };
     for (unsigned i = 0; i < KEY_UNKNOWN; ++i) {
         if (token_is(token, length, keys[i])) return (json_key_t)i;
@@ -362,6 +365,9 @@ static bool parse_field(json_t *j, json_key_t key, ds_input_t *input)
             input->kind = DS_FRAME_HEADSET;
             input->headset.kind = HEADSET_AUDIO;
         } else if (token_is(type, length, "git.push")) input->kind = DS_FRAME_GIT_PUSH;
+        else if (token_is(type, length, "fw.build")) input->kind = DS_FRAME_FIRMWARE_BUILD;
+        else if (token_is(type, length, "fw.release")) input->kind = DS_FRAME_FIRMWARE_RELEASE;
+        else if (token_is(type, length, "air.quality")) input->kind = DS_FRAME_AIR_QUALITY;
         else return false;
         return true;
     }
@@ -404,6 +410,12 @@ static bool parse_field(json_t *j, json_key_t key, ds_input_t *input)
     case KEY_GIT_AHEAD:
     case KEY_GIT_REPO:
     case KEY_GIT_BRANCH:
+    case KEY_AIR:
+    case KEY_FW_ID:
+    case KEY_FW_FLASHES:
+    case KEY_RELEASE_STATUS:
+    case KEY_RELEASE_VERSION:
+    case KEY_RELEASE_CHECKED:
     case KEY_UNKNOWN:
         return skip_value(j, 1);
     }
@@ -469,13 +481,169 @@ static bool git_push(json_t state, json_t *fields, unsigned seen, git_push_t *ou
     return true;
 }
 
+static bool fixed_hex(json_t *j, uint8_t *out, size_t bytes)
+{
+    char text[2 * FW_SHA_BYTES + 1];
+    size_t length;
+    if (!string(j, text, sizeof(text), &length, false) || length != 2 * bytes) return false;
+    for (size_t i = 0; i < length; ++i) {
+        const char c = text[i];
+        uint8_t nibble;
+        if (c >= '0' && c <= '9') nibble = (uint8_t)(c - '0');
+        else if (c >= 'a' && c <= 'f') nibble = (uint8_t)(c - 'a' + 10);
+        else return false;
+        if (i & 1u) out[i / 2] |= nibble;
+        else out[i / 2] = (uint8_t)(nibble << 4);
+    }
+    return true;
+}
+
+static unsigned decimal_pair(const char *s)
+{
+    return (unsigned)((s[0] - '0') * 10 + (s[1] - '0'));
+}
+
+static bool flash_time(json_t *j, char out[FW_FLASH_TIME_SIZE])
+{
+    static const char format[] = "00-00 00:00";
+    static const uint8_t days[] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    size_t length;
+    if (!string(j, out, FW_FLASH_TIME_SIZE, &length, false) || length != sizeof(format) - 1) return false;
+    for (size_t i = 0; i < length; ++i) {
+        if (format[i] == '0' ? out[i] < '0' || out[i] > '9' : out[i] != format[i]) return false;
+    }
+    const unsigned month = decimal_pair(out);
+    const unsigned day = decimal_pair(out + 3);
+    return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1] &&
+           decimal_pair(out + 6) < 24 && decimal_pair(out + 9) < 60;
+}
+
+static bool firmware_build(json_t id, json_t flashes, firmware_build_t *out)
+{
+    if (!literal(&id, "null")) {
+        if (!fixed_hex(&id, out->sha, sizeof(out->sha))) return false;
+        out->has_build = true;
+    }
+    if (id.at != id.end || !take(&flashes, '[')) return false;
+    skip_space(&flashes);
+    if (take(&flashes, ']')) return flashes.at == flashes.end;
+    for (unsigned i = 0; i < FW_FLASH_RECORDS_MAX; ++i) {
+        if (!take(&flashes, '[')) return false;
+        skip_space(&flashes);
+        uint8_t *mac = out->flashes[i].mac;
+        if (!fixed_hex(&flashes, mac, FW_MAC_BYTES)) return false;
+        for (unsigned k = 0; k < i; ++k) {
+            if (memcmp(mac, out->flashes[k].mac, FW_MAC_BYTES) == 0) return false;
+        }
+        skip_space(&flashes);
+        if (!take(&flashes, ',')) return false;
+        skip_space(&flashes);
+        if (!flash_time(&flashes, out->flashes[i].time)) return false;
+        skip_space(&flashes);
+        if (!take(&flashes, ']')) return false;
+        skip_space(&flashes);
+        if (take(&flashes, ']')) {
+            out->flash_count = (uint8_t)(i + 1);
+            return flashes.at == flashes.end;
+        }
+        if (!take(&flashes, ',')) return false;
+        skip_space(&flashes);
+    }
+    return false;
+}
+
+static bool firmware_release(json_t status, json_t version, json_t checked, firmware_release_t *out)
+{
+    static const char *const statuses[] = {
+        [FW_RELEASE_CHECKING] = "checking", [FW_RELEASE_OK] = "ok",
+        [FW_RELEASE_NONE] = "none", [FW_RELEASE_ERROR] = "error",
+    };
+    char text[16];
+    size_t length;
+    if (!string(&status, text, sizeof(text), &length, false) || status.at != status.end) return false;
+    unsigned i = 0;
+    while (i < sizeof(statuses) / sizeof(statuses[0]) && !token_is(text, length, statuses[i])) ++i;
+    if (i == sizeof(statuses) / sizeof(statuses[0])) return false;
+    out->status = (firmware_release_status_t)i;
+
+    const bool has_version = !literal(&version, "null");
+    const bool has_checked = !literal(&checked, "null");
+    if (has_version && (!has_checked || !string(&version, out->version, sizeof(out->version), &length, false) ||
+                        length >= sizeof(out->version) || strlen(out->version) != length ||
+                        !firmware_version_parse(out->version, NULL))) return false;
+    if (has_checked && !flash_time(&checked, out->checked)) return false;
+    if (version.at != version.end || checked.at != checked.end) return false;
+    if (out->status == FW_RELEASE_OK) return has_version;
+    if (out->status == FW_RELEASE_NONE) return !has_version && has_checked;
+    return true;
+}
+
+static bool air_number(json_t *j, int hi, int64_t *value)
+{
+    skip_space(j);
+    if (literal(j, "null")) {
+        *value = AIR_MISSING;
+        return true;
+    }
+    return integer(j, 0, hi, value);
+}
+
+static bool air_day(json_t *j, air_day_t *out)
+{
+    int64_t aqi, pm, band;
+    if (!take(j, '[') || !air_number(j, AIR_AQI_MAX, &aqi)) return false;
+    skip_space(j);
+    if (!take(j, ',') || !air_number(j, AIR_PM25_MAX, &pm)) return false;
+    skip_space(j);
+    if (!take(j, ',') || !air_number(j, 6, &band) || band == 0) return false;
+    skip_space(j);
+    if (!take(j, ']') || (pm == AIR_MISSING && band != AIR_MISSING)) return false;
+    *out = (air_day_t){.aqi = aqi, .pm25_tenths = pm, .pm25_band = band == AIR_MISSING ? 0 : band};
+    return true;
+}
+
+static bool air_quality(json_t j, air_quality_t *out)
+{
+    enum { SELECTED, TTL, TODAY, TOMORROW, COUNT };
+    const char *const keys[COUNT] = {"selected", "ttl", "today", "tomorrow"};
+    unsigned seen = 0;
+    if (!take(&j, '{')) return false;
+    do {
+        char name[16];
+        size_t length;
+        skip_space(&j);
+        if (!string(&j, name, sizeof(name), &length, false)) return false;
+        unsigned key = 0;
+        while (key < COUNT && !token_is(name, length, keys[key])) ++key;
+        if (key == COUNT || (seen & SEEN(key))) return false;
+        seen |= SEEN(key);
+        skip_space(&j);
+        if (!take(&j, ':')) return false;
+        skip_space(&j);
+        if (key == SELECTED) {
+            out->selected = literal(&j, "true");
+            if (!out->selected && !literal(&j, "false")) return false;
+        } else if (key == TTL) {
+            int64_t ttl;
+            if (!integer(&j, 0, AIR_TTL_MAX, &ttl)) return false;
+            out->ttl_s = (uint16_t)ttl;
+        } else if (!air_day(&j, &out->days[key - TODAY])) return false;
+        skip_space(&j);
+    } while (take(&j, ','));
+    if (!take(&j, '}') || j.at != j.end || seen != (1u << COUNT) - 1) return false;
+    const bool has_data = out->days[0].aqi >= 0 || out->days[0].pm25_tenths >= 0 ||
+                          out->days[1].aqi >= 0 || out->days[1].pm25_tenths >= 0;
+    return (out->selected || !has_data) && (has_data == (out->ttl_s > 0));
+}
+
 static bool parse_line(const uint8_t *line, size_t length, ds_input_t *input)
 {
     json_t j = {line, line + length};
     unsigned seen = 0, dup_pc = 0, seen_git = 0;
-    bool extra = false, dup_git = false, seen_pc = false;
+    bool extra = false, dup_git = false, dup_fw = false, seen_pc = false;
     json_t pc_value_span[PC_METRIC_COUNT] = {0}, git_fields[3] = {0};
-    json_t state_span = {0}, pct_span = {0}, level_span = {0};
+    json_t fw_fields[KEY_UNKNOWN - KEY_FW_ID] = {0};
+    json_t state_span = {0}, pct_span = {0}, level_span = {0}, air_span = {0};
     skip_space(&j);
     if (!take(&j, '{')) return false;
     do {
@@ -487,12 +655,23 @@ static bool parse_line(const uint8_t *line, size_t length, ds_input_t *input)
         skip_space(&j);
         if (!take(&j, ':')) return false;
         skip_space(&j);
-        if (key >= KEY_GIT_AHEAD && key <= KEY_GIT_BRANCH) {
+        if (key == KEY_AIR) {
+            if (air_span.at) return false;
+            const uint8_t *start = j.at;
+            if (!skip_value(&j, 1)) return false;
+            air_span = (json_t){start, j.at};
+        } else if (key >= KEY_GIT_AHEAD && key <= KEY_GIT_BRANCH) {
             const uint8_t *start = j.at;
             if (!skip_value(&j, 1)) return false;
             dup_git |= (seen_git & SEEN(key)) != 0;
             seen_git |= SEEN(key);
             git_fields[key - KEY_GIT_AHEAD] = (json_t){start, j.at};
+        } else if (key >= KEY_FW_ID && key < KEY_UNKNOWN) {
+            const uint8_t *start = j.at;
+            if (!skip_value(&j, 1)) return false;
+            json_t *slot = &fw_fields[key - KEY_FW_ID];
+            dup_fw |= slot->at != NULL;
+            *slot = (json_t){start, j.at};
         } else if (key >= KEY_PC_CPU && key <= KEY_PC_TEMP) {
             seen_pc = true;
             const pc_metric_t metric = key == KEY_PC_CPU ? PC_CPU : key == KEY_PC_RAM ? PC_RAM : PC_TEMP;
@@ -516,11 +695,28 @@ static bool parse_line(const uint8_t *line, size_t length, ds_input_t *input)
     if (!take(&j, '}')) return false;
     skip_space(&j);
     if (j.at != j.end || !(seen & SEEN(KEY_TYPE))) return false;
+    const bool has_build = fw_fields[0].at || fw_fields[1].at;
+    const bool has_release = fw_fields[2].at || fw_fields[3].at || fw_fields[4].at;
+    if (input->kind == DS_FRAME_AIR_QUALITY || air_span.at) {
+        return input->kind == DS_FRAME_AIR_QUALITY && air_span.at && seen == SEEN(KEY_TYPE) &&
+               !extra && !seen_git && !seen_pc && !has_build && !has_release &&
+               air_quality(air_span, &input->air_quality);
+    }
+    if (input->kind == DS_FRAME_FIRMWARE_BUILD || input->kind == DS_FRAME_FIRMWARE_RELEASE) {
+        if (seen != SEEN(KEY_TYPE) || extra || seen_git || seen_pc || dup_fw) return false;
+        if (input->kind == DS_FRAME_FIRMWARE_BUILD) {
+            return !has_release && fw_fields[0].at && fw_fields[1].at &&
+                   firmware_build(fw_fields[0], fw_fields[1], &input->firmware_build);
+        }
+        return !has_build && fw_fields[2].at && fw_fields[3].at && fw_fields[4].at &&
+               firmware_release(fw_fields[2], fw_fields[3], fw_fields[4], &input->firmware_release);
+    }
+    const bool has_extra = extra || has_build || has_release;
     if (input->kind == DS_FRAME_APPROVAL) {
-        return seen == SEEN(KEY_TYPE) && !extra && !seen_git && !seen_pc;
+        return seen == SEEN(KEY_TYPE) && !has_extra && !seen_git && !seen_pc;
     }
     if (input->kind == DS_FRAME_GIT_PUSH) {
-        return !extra && !dup_git && !seen_pc && git_push(state_span, git_fields, seen | seen_git, &input->git_push);
+        return !has_extra && !dup_git && !seen_pc && git_push(state_span, git_fields, seen | seen_git, &input->git_push);
     }
     if (input->kind == DS_FRAME_PC) {
         if (dup_pc || seen != SEEN(KEY_TYPE)) return false;

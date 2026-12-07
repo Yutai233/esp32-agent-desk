@@ -79,18 +79,26 @@ void ui_pc_card_update(pc_readings_t readings, pc_thermal_t thermal)
     update_meter(1, card.page == 0 ? PC_CPU : PC_RAM);
 }
 
+void ui_pc_card_set_page(unsigned page)
+{
+    if (page > 1 || page == card.page) return;
+    card.page = page;
+    ui_fill_color(card.pager[0], page == 0 ? Color_ACCENT : Color_EDGE);
+    ui_fill_color(card.pager[1], page == 1 ? Color_ACCENT : Color_EDGE);
+    ui_pc_card_update(card.latest, card.thermal);
+}
+
+void ui_pc_card_show_pager(bool show)
+{
+    for (unsigned i = 0; i < 2; ++i) ui_visible(card.pager[i], show);
+}
+
 bool ui_pc_card_swipe(const lv_point_t *origin, lv_dir_t dir)
 {
     lv_area_t rect;
     lv_obj_get_coords(card.box, &rect);
     if (origin->x < rect.x1 || origin->x > rect.x2 || origin->y < rect.y1 || origin->y > rect.y2) return false;
-    const unsigned page = dir == LV_DIR_LEFT ? 1u : 0u;
-    if (page != card.page) {
-        card.page = page;
-        ui_fill_color(card.pager[0], page == 0 ? Color_ACCENT : Color_EDGE);
-        ui_fill_color(card.pager[1], page == 1 ? Color_ACCENT : Color_EDGE);
-        ui_pc_card_update(card.latest, card.thermal);
-    }
+    ui_pc_card_set_page(dir == LV_DIR_LEFT ? 1u : 0u);
     return true; /* Even an outward swipe at an end belongs to the card. */
 }
 

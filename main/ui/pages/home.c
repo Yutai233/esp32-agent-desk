@@ -11,6 +11,8 @@
 #include "widgets/pc_card.h"
 #include "widgets/headset_card.h"
 #include "widgets/git_push_card.h"
+#include "widgets/air_quality_card.h"
+#include "widgets/wooden_fish_card.h"
 
 #define Color_HOME_SLOT_EDGE 0x2126  // 预留卡仅用弱边框
 #define HOME_TOP 44
@@ -48,34 +50,131 @@ static struct {
     lv_obj_t *link_card, *link_icon, *link_label, *link_arrow;
     buddy_transport_t transport;
     lv_obj_t *cards[BUDDY_CARD_COUNT];
+    lv_obj_t *stack_pager, *stack_marks[5];
+    buddy_prefs_t layout;
+    unsigned stack_page;
     ui_metric_card_t balance, tokens;
     whale_player_t player;
     whale_anim_id_t pending_poke;
     int8_t bubble_index;
     int64_t bubble_since_us;
-    lv_point_t press_origin;
+    lv_point_t press_origin, fish_press_origin;
+    void (*knock)(void);
+    bool fish_touch_armed;
     int64_t idle_bonus_at_us;
     unsigned idle_bonus_count, thermal_bonus_count;
     pc_thermal_t thermal;
     bool visible, touch_armed, done_edge, error_edge, pending_drag, bubble_pending, bubble_active;
 } home;
 
-void ui_home_set_cards(const uint8_t slots[BUDDY_HOME_SLOT_COUNT])
+static unsigned card_page_count(buddy_card_id_t id)
 {
-    unsigned placed = 0;
-    for (unsigned i = 0; i < BUDDY_HOME_SLOT_COUNT; ++i) {
-        const unsigned id = slots[i];
-        lv_obj_set_y(home.cards[id], UI_PX(HOME_TOP + 64 * i));
-        placed |= 1u << id;
-    }
-    for (unsigned id = 0; id < BUDDY_CARD_COUNT; ++id) {
-        ui_visible(home.cards[id], (placed & (1u << id)) != 0);
-    }
+    return id == BUDDY_CARD_PC || id == BUDDY_CARD_AIR_QUALITY ? 2 : 1;
 }
 
-bool ui_home_pc_swipe(const lv_point_t *origin, lv_dir_t dir)
+static unsigned stack_page_count(void)
 {
-    return home.visible && !lv_obj_is_hidden(home.cards[BUDDY_CARD_PC]) && ui_pc_card_swipe(origin, dir);
+    const unsigned slot = home.layout.stack_slot;
+    unsigned pages = 0;
+    for (unsigned i = 0; i < buddy_home_slot_count(&home.layout, slot); ++i) {
+        pages += card_page_count(buddy_home_slot_card(&home.layout, slot, i));
+    }
+    return pages;
+}
+
+static bool stack_contains(const buddy_prefs_t *layout, buddy_card_id_t id)
+{
+    for (unsigned i = 0; i < buddy_home_slot_count(layout, layout->stack_slot); ++i) {
+        if (buddy_home_slot_card(layout, layout->stack_slot, i) == id) return true;
+    }
+    return false;
+}
+
+static void place_cards(void)
+{
+    const bool stacked = home.layout.stack_slot != BUDDY_STACK_NONE;
+    unsigned visible = 0;
+    for (unsigned slot = 0; slot < BUDDY_HOME_SLOT_COUNT; ++slot) {
+        buddy_card_id_t id = buddy_home_slot_card(&home.layout, slot, 0);
+        if (slot == home.layout.stack_slot) {
+            unsigned page = home.stack_page;
+            /* Flatten a multi-page card into consecutive pages of the stack. */
+            for (unsigned i = 0; i < buddy_home_slot_count(&home.layout, slot); ++i) {
+                id = buddy_home_slot_card(&home.layout, slot, i);
+                const unsigned pages = card_page_count(id);
+                if (page < pages) break;
+                page -= pages;
+            }
+            if (id == BUDDY_CARD_PC) ui_pc_card_set_page(page);
+            if (id == BUDDY_CARD_AIR_QUALITY) ui_air_quality_card_set_page(page);
+            lv_obj_set_y(home.stack_pager, UI_PX(HOME_TOP + 64 * slot));
+        }
+        lv_obj_set_y(home.cards[id], UI_PX(HOME_TOP + 64 * slot));
+        visible |= 1u << id;
+    }
+    for (unsigned id = 0; id < BUDDY_CARD_COUNT; ++id) {
+        ui_visible(home.cards[id], (visible & (1u << id)) != 0);
+    }
+    const unsigned pages = stack_page_count();
+    for (unsigned i = 0; i < sizeof(home.stack_marks) / sizeof(home.stack_marks[0]); ++i) {
+        ui_visible(home.stack_marks[i], i < pages);
+        if (i >= pages) continue;
+        lv_obj_set_x(home.stack_marks[i], UI_PX((HOME_COL_W - (7 * pages - 1)) / 2 + 7 * i));
+        ui_fill_color(home.stack_marks[i], i == home.stack_page ? Color_ACCENT : Color_EDGE);
+    }
+    ui_visible(home.stack_pager, stacked);
+}
+
+void ui_home_set_cards(const buddy_prefs_t *prefs)
+{
+    const unsigned slot = prefs->stack_slot;
+    if (home.layout.stack_slot != slot || home.layout.stack_count != prefs->stack_count ||
+        (slot != BUDDY_STACK_NONE && (home.layout.home_cards[slot] != prefs->home_cards[slot] ||
+            memcmp(home.layout.stack_cards, prefs->stack_cards, prefs->stack_count) != 0))) {
+        home.stack_page = 0;
+    }
+    const bool pc_in_stack = stack_contains(prefs, BUDDY_CARD_PC);
+    const bool air_in_stack = stack_contains(prefs, BUDDY_CARD_AIR_QUALITY);
+    if (!pc_in_stack && stack_contains(&home.layout, BUDDY_CARD_PC)) ui_pc_card_set_page(0);
+    if (!air_in_stack && stack_contains(&home.layout, BUDDY_CARD_AIR_QUALITY)) ui_air_quality_card_set_page(0);
+    ui_pc_card_show_pager(!pc_in_stack);
+    ui_air_quality_card_show_pager(!air_in_stack);
+    home.layout = *prefs;
+    place_cards();
+}
+
+void ui_home_reset_stack_page(void)
+{
+    if (!home.stack_page) return;
+    home.stack_page = 0;
+    place_cards();
+}
+
+bool ui_home_card_swipe(const lv_point_t *origin, lv_dir_t dir)
+{
+    if (!home.visible || (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT)) return false;
+    if (home.layout.stack_slot != BUDDY_STACK_NONE) {
+        lv_area_t area;
+        lv_obj_get_coords(home.stack_pager, &area);
+        if (origin->x >= area.x1 && origin->x <= area.x2 && origin->y >= area.y1 && origin->y <= area.y2) {
+            home.fish_touch_armed = false;
+            const unsigned last = stack_page_count() - 1;
+            const unsigned next = dir == LV_DIR_LEFT ? LV_MIN(home.stack_page + 1, last) :
+                                                       home.stack_page - (home.stack_page > 0);
+            if (next != home.stack_page) {
+                home.stack_page = next;
+                place_cards();
+            }
+            return true; /* End swipes also belong to the stack, not to Home navigation. */
+        }
+    }
+    if (!lv_obj_is_hidden(home.cards[BUDDY_CARD_PC]) && ui_pc_card_swipe(origin, dir)) return true;
+    return !lv_obj_is_hidden(home.cards[BUDDY_CARD_AIR_QUALITY]) && ui_air_quality_card_swipe(origin, dir);
+}
+
+void ui_home_air_quality_update(const air_quality_t *data, bool fresh)
+{
+    if (!lv_obj_is_hidden(home.cards[BUDDY_CARD_AIR_QUALITY])) ui_air_quality_card_update(data, fresh);
 }
 
 void ui_home_git_update(const git_push_t *data, bool allow_motion, int64_t now_us)
@@ -83,10 +182,53 @@ void ui_home_git_update(const git_push_t *data, bool allow_motion, int64_t now_u
     ui_git_push_card_update(data, allow_motion && !lv_obj_is_hidden(home.cards[BUDDY_CARD_GIT]), now_us);
 }
 
+static bool wooden_fish_visible(void)
+{
+    return home.visible && !lv_obj_is_hidden(home.cards[BUDDY_CARD_WOODEN_FISH]);
+}
+
+void ui_home_wooden_fish_update(uint32_t count, bool interactive, int64_t now_us)
+{
+    ui_wooden_fish_card_update(count, interactive && wooden_fish_visible(), now_us);
+}
+
+void ui_home_wooden_fish_knock(uint32_t count, int64_t now_us)
+{
+    ui_wooden_fish_card_knock(count, now_us);
+}
+
 void ui_home_cancel_touch(void)
 {
-    home.touch_armed = false;
+    home.touch_armed = home.fish_touch_armed = false;
     home.pending_poke = WHALE_ANIM_COUNT;
+}
+
+static void wooden_fish_touch(lv_event_t *event)
+{
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_PRESS_LOST || code == LV_EVENT_GESTURE || code == LV_EVENT_LONG_PRESSED) {
+        home.fish_touch_armed = false;
+        return;
+    }
+    if (!wooden_fish_visible() || (code != LV_EVENT_PRESSED && code != LV_EVENT_PRESSING &&
+                                  code != LV_EVENT_SHORT_CLICKED)) return;
+    lv_indev_t *indev = lv_event_get_indev(event);
+    if (!indev || lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER) return;
+    lv_point_t point;
+    lv_indev_get_point(indev, &point);
+    if (code == LV_EVENT_PRESSED) {
+        home.fish_press_origin = point;
+        home.fish_touch_armed = ui_wooden_fish_card_hit(&point);
+        return;
+    }
+    if (abs(point.x - home.fish_press_origin.x) > TOUCH_SLOP || abs(point.y - home.fish_press_origin.y) > TOUCH_SLOP) {
+        home.fish_touch_armed = false;
+    }
+    if (code == LV_EVENT_SHORT_CLICKED) {
+        const bool hit = home.fish_touch_armed && ui_wooden_fish_card_hit(&point);
+        home.fish_touch_armed = false;
+        if (hit) home.knock();
+    }
 }
 
 static void whale_touch(lv_event_t *event)
@@ -183,9 +325,10 @@ void ui_home_set_transport(buddy_transport_t transport)
     update_link_card();
 }
 
-void ui_home_create(lv_obj_t *page, bool demo)
+void ui_home_create(lv_obj_t *page, bool demo, void (*knock)(void))
 {
     memset(&home, 0, sizeof(home));
+    home.knock = knock;
     home.visible = true;
     home.bubble_index = -1;
     ui_home_cancel_touch();
@@ -213,9 +356,26 @@ void ui_home_create(lv_obj_t *page, bool demo)
     ui_pc_card_create(home.cards[BUDDY_CARD_PC], 0, 0);
     ui_headset_card_create(home.cards[BUDDY_CARD_HEADSET], 0, 0);
     ui_git_push_card_create(home.cards[BUDDY_CARD_GIT], 0, 0);
+    ui_air_quality_card_create(home.cards[BUDDY_CARD_AIR_QUALITY], 0, 0);
     ui_metric_card_create(home.cards[BUDDY_CARD_BALANCE], 0, 0, &home.balance, UI_METRIC_BALANCE, true);
     ui_metric_card_create(home.cards[BUDDY_CARD_TOKENS], 0, 0, &home.tokens, UI_METRIC_TOKENS, true);
-    ui_home_set_cards(buddy_prefs_default().home_cards);
+    lv_obj_t *fish = home.cards[BUDDY_CARD_WOODEN_FISH];
+    ui_wooden_fish_card_create(fish);
+    lv_obj_set_clickable(fish, true);
+    lv_obj_set_press_lock(fish, true);
+    lv_obj_add_event_cb(fish, wooden_fish_touch, LV_EVENT_ALL, NULL);
+    /* Sibling above all cards: the stack owns exactly one pager and touch target. */
+    home.stack_pager = ui_rect(page, HOME_RIGHT, HOME_TOP, HOME_COL_W, 56, Color_BG);
+    lv_obj_set_style_bg_opa(home.stack_pager, LV_OPA_TRANSP, 0);
+    lv_obj_set_clickable(home.stack_pager, true);
+    lv_obj_set_press_lock(home.stack_pager, true);
+    lv_obj_add_event_cb(home.stack_pager, wooden_fish_touch, LV_EVENT_ALL, NULL);
+    for (unsigned i = 0; i < sizeof(home.stack_marks) / sizeof(home.stack_marks[0]); ++i) {
+        home.stack_marks[i] = ui_rect(home.stack_pager, 0, 53, 6, 2, Color_EDGE);
+    }
+    const buddy_prefs_t defaults = buddy_prefs_default();
+    home.layout = defaults;
+    ui_home_set_cards(&defaults);
 
     home.toast = ui_ds_toast_create_drop(page, HOME_LEFT, UI_HEADER_H, HOME_COL_W);
 }

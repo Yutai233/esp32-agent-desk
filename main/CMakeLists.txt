@@ -7,7 +7,7 @@ idf_component_register(
          "${BUDDY_BRIDGE_PROTOCOL_SOURCE}" bridge/bridge_rx.c audio/desk_audio.c
     INCLUDE_DIRS .
     PRIV_INCLUDE_DIRS ${BUDDY_MODULE_INCLUDE_DIRS}
-    PRIV_REQUIRES esp_timer esp_lcd spi_flash esp_driver_i2c nvs_flash esp_driver_usb_serial_jtag bt esp_hw_support esp_codec_dev
+    PRIV_REQUIRES esp_timer esp_lcd spi_flash esp_driver_i2c esp_driver_i2s nvs_flash esp_driver_usb_serial_jtag bt esp_hw_support esp_app_format esp_codec_dev
     EMBED_FILES audio/assets/approval.pcm audio/assets/tick.pcm
 )
 

@@ -1,0 +1,117 @@
+name: Draft firmware release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+
+permissions: {}
+
+concurrency:
+  group: firmware-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  stable-tag:
+    if: github.repository == 'Yutai233/esp32-agent-desk' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.validate.outputs.version }}
+    steps:
+      - name: Accept only canonical stable tags
+        id: validate
+        shell: bash
+        run: |
+          export LC_ALL=C
+          part='(0|[1-9][0-9]{0,2})'
+          if [[ "$GITHUB_REF_NAME" =~ ^v${part}\.${part}\.${part}$ ]]; then
+            printf 'version=%s\n' "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo 'Skipping non-canonical or non-stable firmware tag.'
+          fi
+
+  build:
+    needs: stable-tag
+    if: needs.stable-tag.outputs.version != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    container:
+      # Espressif's official ESP-IDF v5.5.6 image, pinned to the published OCI digest.
+      image: espressif/idf:v5.5.6@sha256:bf72fe7a15c22849a9a94147301165a545fb8905d97c176cf748e3e4614cac84
+    outputs:
+      commit: ${{ steps.rev.outputs.commit }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Record checked-out commit
+        id: rev
+        shell: bash
+        run: printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Build and package Waveshare firmware
+        shell: bash
+        env:
+          ESP32_AGENT_DESK_RELEASE_VERSION: ${{ needs.stable-tag.outputs.version }}
+        run: |
+          # Even if accidentally tracked, these local-only assets cannot enter this build.
+          rm -f -- finished.wav main/audio/assets/finished.local.pcm
+          . "$IDF_PATH/export.sh"
+          python -m unittest discover -s tests -p test_package_firmware_release.py
+          mkdir -p build-release
+          idf.py -B build-release -D "SDKCONFIG=$PWD/build-release/sdkconfig" build
+          python tools/package_firmware_release.py --build-dir build-release \
+            --output-dir release-assets --version "$ESP32_AGENT_DESK_RELEASE_VERSION"
+      - name: Stage exactly the release assets
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: firmware-release-${{ github.run_attempt }}
+          path: |
+            release-assets/firmware-manifest.json
+            release-assets/esp32-agent-desk-waveshare-2.16.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    needs: [stable-tag, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download staged release assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true  # This pinned action otherwise nests ID-selected artifacts.
+          path: release-assets
+      - name: Create a draft for the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.stable-tag.outputs.version }}
+          BUILD_COMMIT: ${{ needs.build.outputs.commit }}
+        shell: bash
+        run: |
+          # Refuse a moved/deleted tag, including annotated tags, and leave any
+          # existing published release or draft untouched.
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG")
+          while [[ $(jq -r .object.type <<< "$ref") == tag ]]; do
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<< "$ref")")
+          done
+          [[ $(jq -r .object.type <<< "$ref") == commit && $(jq -r .object.sha <<< "$ref") == "$BUILD_COMMIT" ]]
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' > existing-tags
+          if grep -Fxq -- "$RELEASE_TAG" existing-tags; then
+            echo 'A release or draft already exists; refusing to change it.' >&2
+            exit 1
+          fi
+
+          cd release-assets
+          asset=esp32-agent-desk-waveshare-2.16.zip
+          digest=$(jq -er --arg tag "$RELEASE_TAG" --arg asset "$asset" \
+            'select(.schema == 1 and .version == $tag and .asset == $asset and .board == "waveshare-esp32-s3-touch-amoled-2.16") | .sha256 | select(test("^[a-f0-9]{64}$"))' \
+            firmware-manifest.json)
+          printf '%s  %s\n' "$digest" "$asset" | sha256sum --check --strict
+          gh release create "$RELEASE_TAG" firmware-manifest.json "$asset" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
+            --notes 'Waveshare ESP32-S3-Touch-AMOLED-2.16 only. The ZIP contains manual flashing instructions and build-generated offsets.'

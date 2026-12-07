@@ -29,7 +29,7 @@ typedef struct {
 } flip_card_t;
 
 static struct {
-    lv_obj_t *date, *clock_mode;
+    lv_obj_t *date, *clock_hint;
     flip_card_t cards[2];
     bool clock_live;
 } standby;
@@ -156,9 +156,7 @@ void ui_standby_create(lv_obj_t *page)
     }
     ui_rect(page, 118, 105, 5, 5, Color_STANDBY_COLON);
     ui_rect(page, 118, 124, 5, 5, Color_STANDBY_COLON);
-    ui_rect(page, 16, 184, 208, 1, Color_EDGE);
-    ui_label(page, 144, 193, 80, 16, LV_TEXT_ALIGN_RIGHT, Color_INK, UI_UNAVAILABLE);
-    standby.clock_mode = ui_label(page, 8, 222, 224, 12, LV_TEXT_ALIGN_CENTER, Color_MUTED, "等待校时");
+    standby.clock_hint = ui_label(page, 8, 222, 224, 12, LV_TEXT_ALIGN_CENTER, Color_MUTED, "");
 }
 
 void ui_standby_leave(void)
@@ -169,14 +167,9 @@ void ui_standby_leave(void)
 
 void ui_standby_update(const char clock[6], const struct tm *time, ui_standby_clock_mode_t mode)
 {
-    static const char *const mode_text[] = {
-        [UI_STANDBY_CLOCK_DEMO] = "模拟时钟",
-        [UI_STANDBY_CLOCK_UNSET] = "等待校时",
-        [UI_STANDBY_CLOCK_SYNCED] = "桥接校时",
-        [UI_STANDBY_CLOCK_HOLDOVER] = "离线走时",
-        [UI_STANDBY_CLOCK_ESTIMATED] = "估算时间，等待校时",
-    };
-    ui_text(standby.clock_mode, mode_text[time ? mode : UI_STANDBY_CLOCK_UNSET]);
+    const char *hint = !time || mode == UI_STANDBY_CLOCK_UNSET ? "等待校时" :
+        mode == UI_STANDBY_CLOCK_ESTIMATED ? "估算时间，等待校时" : "";
+    ui_text(standby.clock_hint, hint);
     const bool animate = standby.clock_live && time != NULL;
     const uint32_t now = lv_tick_get();
     for (int i = 0; i < 2; ++i) {

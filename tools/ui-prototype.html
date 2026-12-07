@@ -234,8 +234,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   .clock-digit { display: grid; grid-template-columns: repeat(5, calc(6 * var(--u))); grid-template-rows: repeat(7, calc(6 * var(--u))); }
   .clock-colon { display: grid; align-content: center; gap: calc(12 * var(--u)); color: #9090aa; }
   .clock-colon i { width: calc(5 * var(--u)); height: calc(5 * var(--u)); background: currentColor; }
-  .standby-balance { border-top: calc(1 * var(--u)) solid #343441; }
-  .standby-balance .positive { color: #87cfa6; }
   .wake { z-index: 3; width: 100%; height: 100%; }
   .off { background: #000; }
   .off .standby-content { visibility: hidden; }
@@ -393,8 +391,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <div class="clock-colon" aria-hidden="true"><i></i><i></i></div>
             <div class="flip-card" aria-hidden="true"><div class="flip-half top"></div><div class="flip-half bottom"></div></div>
           </div>
-          <div class="pt row standby-balance" style="--x:16;--y:184;--w:208;--h:35"><span class="muted" data-px>DS 账户余额</span><span class="large-pixel positive" data-px data-field="balance">¥128.60</span></div>
-          <div class="pt standby-center muted" style="--x:8;--y:222;--w:224;--h:12"><span data-px>演示数据</span></div>
+          <div class="pt standby-center muted" data-px data-field="clock-hint" style="--x:8;--y:222;--w:224;--h:12"></div>
         </div>
         <button class="pt display-action wake" data-nav="home" aria-label="触摸唤醒至工位主页"></button>
       </div></div></div>
@@ -657,6 +654,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     "果": [16,0,8176,4368,4368,8176,4368,4368,8176,4368,256,65534,1344,2336,12568,49414,256],
     "查": [16,256,256,65534,1344,2336,4368,16376,53270,4112,8176,4112,4112,8176,0,65534,0],
     "标": [16,4096,4604,4096,4096,64512,5118,12320,14368,21800,21796,37412,4642,5154,4128,4256,4160],
+    "校": [16,4160,4128,4128,4606,64512,4232,12548,14850,21640,20616,36944,4176,4128,4176,4232,4870],
     "核": [16,4128,4112,4112,5118,64544,4162,12420,14840,21520,21538,37060,4872,4112,4136,4292,4866],
     "格": [16,4224,4224,4344,4360,64272,5280,12352,14496,21784,20998,38392,4360,4360,4360,4600,4360],
     "桌": [16,256,256,508,256,8184,4104,8184,4104,8184,256,65534,1344,2336,12568,49414,256],
@@ -920,6 +918,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     const time = synced ? clockTime() : '--:--';
     field('time', time);
     field('date', synced ? (demoDay === 21 ? '11月21日 周六' : '11月22日 周日') : '日期未同步');
+    field('clock-hint', synced ? '' : '等待校时');
     setClock(time);
     advance.disabled = !synced || dark;
   }

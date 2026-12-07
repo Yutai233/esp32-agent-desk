@@ -23,6 +23,8 @@ RETRY_DELAY = 2.0
 class BleLink:
     """Single-owner, reconnecting byte sink with explicit per-write ACKs."""
 
+    write_timeout = WRITE_TIMEOUT
+
     def __init__(self, address, find_device, client_factory, protect_write, errors, *, monotonic=time.monotonic):
         self._address = address
         self._find_device = find_device

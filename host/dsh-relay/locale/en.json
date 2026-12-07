@@ -1,1 +1,28 @@
-{"meta":{"title":"Agent-Desk","description":"Send DSH activity summaries to an ESP32 display over USB or Windows Bluetooth (BLE). Open Settings → Agent-Desk to choose a connection and start or stop the bridge. No prompts, tool arguments, answers, or file paths are sent."}}
+{
+  "meta": {
+    "title": "Agent-Desk",
+    "description": "Send DSH activity summaries to an ESP32 display over USB or Windows Bluetooth (BLE). Open Settings → Agent-Desk to choose a connection and start or stop the bridge. No prompts, tool arguments, answers, or file paths are sent."
+  },
+  "airCity": {
+    "label": "Air quality · City",
+    "hint": "Optional and off by default. Search sends only the city text to Open-Meteo. Selecting a city and saving lets the running bridge send its coordinates to Open-Meteo for AQI. No automatic location is used.",
+    "query": "City name",
+    "placeholder": "e.g. Nanjing or 南京",
+    "search": "Search cities",
+    "loading": "Searching cities…",
+    "empty": "No cities found. Try another spelling or search term.",
+    "invalid": "Enter a city name of 2–80 characters.",
+    "timeout": "The city search timed out. Try again.",
+    "error": "Could not search cities. Try again.",
+    "choose": "Choose a city by region and country:",
+    "selected": "Selected: {city}",
+    "off": "Off · No city selected",
+    "remove": "Remove city",
+    "unsaved": "Use Save and apply to confirm this change.",
+    "savePending": "Applying…",
+    "save": "Save and apply",
+    "saved": "Saved",
+    "saveSuccess": "Saved and applied",
+    "separator": " · "
+  }
+}
